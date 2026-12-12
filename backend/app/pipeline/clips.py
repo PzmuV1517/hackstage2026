@@ -9,9 +9,9 @@ as possible, and cut between them where they overlap. Owner: BE1.
    clip follows the show in the order it happened.
 3. Where 2+ cameras cover, cut on the beat: a bar per shot, FAST_BEATS in the loudest moments, sweeping between
    neighbouring cameras (left -> center -> right and back). A lone camera just keeps rolling.
-4. Sometimes the sound cuts to the camera's own audio (live mix + crowd): only shots whose sound clearly matches
-   the song at that moment and isn't distorted, at most LIVE_SHARE of the clip, in the loudest moments,
-   level-matched and crossfaded.
+4. Sometimes the sound cuts to the camera's own audio (live mix + crowd) for one bar, starting on a bar line at the
+   biggest hits, preferably on the beat the picture cuts to that camera (picture and sound switch together). Only sound that
+   clearly matches the song and isn't distorted; punched in hard, eased back out to the studio track.
 """
 import subprocess
 import sys
@@ -32,9 +32,11 @@ FALLBACK_CUT_S = 2.0  # when no beat is found
 MIN_SHOT_S = 0.5  # never cut to a camera that can't hold this long
 LIVE_MIN = 0.6  # clarity: chroma similarity of the camera's sound with the studio track (live phone audio peaks ~0.6-0.8)
 LIVE_MAX_CLIPPED = 0.002  # share of clipped samples above which the camera's sound counts as distorted
-LIVE_SHARE = 0.25  # at most this much of the clip uses live sound
-LIVE_BEATS = 8  # live sound comes in 2-bar pieces, judged piece by piece
-FADE_S = 0.08  # crossfade at each studio <-> live switch
+LIVE_SHARE = 0.15  # at most this much of the clip uses live sound
+LIVE_BEATS = 4  # a live moment lasts one bar
+LIVE_IN_S, LIVE_OUT_S = 0.01, 0.15  # punch in to the real stage, ease back out to the studio track
+LIVE_GAIN = 1.26  # +2 dB over the studio level: the real stage hits harder
+CUT_BONUS = 0.05  # impact bonus when the picture cuts to that camera on the same beat
 AR = 44100  # output audio rate
 TIME_TOL_S = 8.0  # phone clocks + capture start: segments of one pass agree on the song's real start within this
 W, H = 720, 1280  # portrait, like the phones that filmed it
@@ -193,8 +195,8 @@ def clarity(cam, song, vs, t, d):
 
 
 def pick_live(cands, clip_s):
-    """cands: [(t, duration, clarity, clipped share, loudness, ...)] 2-bar pieces of shots. -> the pieces that use live
-    sound: clear and undistorted, loudest first, not overlapping, up to LIVE_SHARE of the clip."""
+    """cands: [(t, duration, clarity, clipped share, impact, ...)] one-bar pieces starting at cuts. -> the pieces that
+    use live sound: clear and undistorted, biggest impact first, not overlapping, up to LIVE_SHARE of the clip."""
     picked, total = [], 0.0
     for c in sorted(cands, key=lambda c: -c[4]):
         t, d, clear, clipped = c[:4]
@@ -207,17 +209,17 @@ def pick_live(cands, clip_s):
 
 def mix(studio, lives, start):
     """studio: stereo pcm of the clip window; lives: [(t, pcm)] camera sound placed at song time t.
-    Each live piece is level-matched to the studio under it and crossfaded in and out."""
-    out, f = studio.copy(), int(FADE_S * AR)
+    Each live piece is level-matched to the studio under it (+LIVE_GAIN), punched in and eased out."""
+    out, fi, fo = studio.copy(), int(LIVE_IN_S * AR), int(LIVE_OUT_S * AR)
     for t, live in lives:
         a = int((t - start) * AR)
         n = min(len(live), len(out) - a)
-        if n <= 2 * f:
+        if n <= fi + fo:
             continue
         under = out[a:a + n]
-        gain = np.clip(np.sqrt((under ** 2).mean() / max((live[:n] ** 2).mean(), 1e-9)), 0.25, 8.0)
+        gain = LIVE_GAIN * np.clip(np.sqrt((under ** 2).mean() / max((live[:n] ** 2).mean(), 1e-9)), 0.25, 8.0)
         w = np.ones(n, np.float32)
-        w[:f], w[-f:] = np.linspace(0, 1, f), np.linspace(1, 0, f)
+        w[:fi], w[-fo:] = np.linspace(0, 1, fi), np.linspace(1, 0, fo)
         out[a:a + n] = under * (1 - w[:, None]) + np.clip(live[:n] * gain, -1, 1) * w[:, None]
     return out
 
@@ -233,24 +235,27 @@ def render_clip(song_play, segments_by_video, out_path):
         raise ValueError("no synced segments")
     start, end, shots = p
 
-    # live-sound candidates: beat-aligned 2-bar pieces inside each shot
+    # live-sound candidates: one bar starting on each bar line, scored by the impact of that beat (+bonus at a cut)
+    k = max(1, int(FPS))
+    smooth = np.convolve(loud, np.ones(k) / k, "same")
+    impact = lambda t: smooth[int(t * FPS):int((t + 2) * FPS)].mean() - smooth[max(0, int((t - 2) * FPS)):int(t * FPS)].mean()
     song_chroma, cam_chroma, cands = chroma(song_audio), {}, []
-    for path, vs, t0, d0 in shots:
+    bars = beats[::LIVE_BEATS]
+    for path, vs0, t0, d0 in shots:
         if not path:
             continue
         if path not in cam_chroma:
             cam_chroma[path] = chroma(load_audio(path))
-        grid = [b for b in beats if t0 <= b < t0 + d0] or [t0]
-        for k in range(0, len(grid), LIVE_BEATS):
-            t = grid[k]
-            d = min(grid[k + LIVE_BEATS] if k + LIVE_BEATS < len(grid) else t0 + d0, t0 + d0) - t
-            if d < 1.0:
+        for t in [t0] + [b for b in bars if t0 + 0.3 < b < t0 + d0 - 0.8]:
+            after = [b for b in beats if t + 0.05 < b <= t0 + d0]
+            d = (after[LIVE_BEATS - 1] if len(after) >= LIVE_BEATS else t0 + d0) - t
+            if d < 0.8:
                 continue
-            v = vs + (t - t0)
-            live = pcm(path, v, d)
+            vs = vs0 + (t - t0)
+            live = pcm(path, vs, d)
             clipped = float((np.abs(live) >= 0.98).mean()) if len(live) else 1.0
-            cands.append((t, d, clarity(cam_chroma[path], song_chroma, v, t, d), clipped,
-                          float(loud[min(int(t * FPS), len(loud) - 1)]), path, v))
+            cands.append((t, d, clarity(cam_chroma[path], song_chroma, vs, t, d), clipped,
+                          float(impact(t)) + (CUT_BONUS if t == t0 else 0.0), path, vs))
     live = pick_live(cands, end - start)
     audio = mix(pcm(song_play["audioPath"], start, end - start), [(t, pcm(path, v, d)) for t, d, _, _, _, path, v in live], start)
 
@@ -307,11 +312,12 @@ if __name__ == "__main__":  # self-check: python3 -m app.pipeline.clips (from ba
     # live sound: clear + undistorted only, loudest first, capped at LIVE_SHARE
     cands = [(0, 2.0, 0.80, 0.0, 0.9), (2, 2.0, 0.50, 0.0, 1.0), (4, 2.0, 0.90, 0.05, 1.0), (6, 2.0, 0.70, 0.0, 0.5),
              (8, 2.0, 0.75, 0.0, 0.7), (1, 2.0, 0.95, 0.0, 0.95)]
-    got = [c[0] for c in pick_live(cands, 16)]
-    assert got == [1, 8], got  # 2 unclear, 4 distorted, 0 overlaps the louder 1; 25% of 16 s = 4 s -> two pieces
+    got = [c[0] for c in pick_live(cands, 27)]
+    assert got == [1, 8], got  # 2 unclear, 4 distorted, 0 overlaps the bigger hit 1; 15% of 27 s = 4 s -> two pieces
     studio = np.full((AR, 2), 0.5, np.float32)
     out = mix(studio, [(0.25, np.full((AR // 2, 2), 0.1, np.float32))], 0.0)
     mid = out[int(0.5 * AR)]
-    assert abs(mid[0] - 0.5) < 1e-3, mid  # live level-matched to the studio under it (0.1 * 5 = 0.5)
-    assert abs(out[int(0.25 * AR) + 1][0] - 0.5) < 0.02 and abs(out[0][0] - 0.5) < 1e-6  # crossfade starts from the studio, nothing outside touched
+    assert abs(mid[0] - 0.5 * LIVE_GAIN) < 1e-3, mid  # level-matched to the studio under it, +2 dB
+    assert abs(out[int((0.25 + LIVE_IN_S) * AR) + 1][0] - 0.5 * LIVE_GAIN) < 1e-3  # punched in within 10 ms
+    assert abs(out[0][0] - 0.5) < 1e-6  # nothing outside touched
     print("clips self-check OK", round(s, 2), round(e, 2), len(shots), "shots", file=sys.stderr)
