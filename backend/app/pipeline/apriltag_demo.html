@@ -1,0 +1,233 @@
+<!doctype html>
+<!-- AprilTag live demo (BE3). Start it with: python3 backend/app/pipeline/apriltag_demo.py
+     Phone:  the page as-is  -> camera feed + top-down map of where the phone is relative to the tag
+     Laptop: the page + #tag -> shows the tag to point the phone at (#tag0..#tag5 pick another one) -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AprilTag locator</title>
+<style>
+  :root { --bg: #10141a; --panel: #1a212b; --fg: #e8edf3; --dim: #8b98a8; --tag: #ffd23f; --you: #3ddc97; color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.4 system-ui, sans-serif; }
+  main { max-width: 520px; margin: 0 auto; padding: 12px 16px; display: flex; flex-direction: column; gap: 12px; }
+  canvas, video { display: block; width: 100%; border-radius: 10px; background: var(--panel); }
+  #feed { position: relative; min-height: 120px; }
+  #outline { position: absolute; inset: 0; height: 100%; background: none; }
+  #where { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; min-height: 1.4em; }
+  label { color: var(--dim); display: flex; gap: 8px; align-items: center; }
+  input { width: 5em; font: inherit; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--dim); background: var(--panel); color: var(--fg); }
+  #tagview { position: fixed; inset: 0; background: #fff; color: #000; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4vmin; font-size: 20px; text-align: center; }
+  /* 502 px = 10.0 cm on a 16" MacBook Pro (0.1992 mm per px at the default display scaling and 100 % zoom) */
+  #tagview canvas { width: 502px; border-radius: 0; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main id="locator">
+  <div id="feed">
+    <video id="video" autoplay playsinline muted></video>
+    <canvas id="outline"></canvas>
+  </div>
+  <div id="where">Starting the camera…</div>
+  <canvas id="map"></canvas>
+  <label>Tag width (black square) <input id="size" type="number" inputmode="decimal" min="1" step="0.5" value="10"> cm</label>
+</main>
+<div id="tagview" hidden>
+  <canvas id="tag"></canvas>
+  <div id="caption"></div>
+</div>
+
+<!-- Detection runs in a Web Worker: OpenCV loads and works off the main thread, so the feed and the map never freeze. -->
+<script id="worker" type="text/plain">
+// <core>
+function makeDetector(cv) {
+  const params = new cv.aruco_DetectorParameters();
+  params.cornerRefinementMethod = cv.CORNER_REFINE_SUBPIX;
+  return new cv.aruco_ArucoDetector(cv.getPredefinedDictionary(cv.DICT_APRILTAG_36h11), params,
+                                    new cv.aruco_RefineParameters(10, 3, true));
+}
+
+// Every tag in the RGBA frame with the camera's place in the tag's frame, in metres:
+// x = to the right of the tag for someone facing it, z = out in front of it; (fx, fz) = where the camera points.
+function locate(cv, detector, rgba, tagM, f) {
+  const gray = new cv.Mat(), corners = new cv.MatVector(), ids = new cv.Mat();
+  cv.cvtColor(rgba, gray, cv.COLOR_RGBA2GRAY);
+  detector.detectMarkers(gray, corners, ids);
+  const h = tagM / 2;
+  const obj = cv.matFromArray(4, 3, cv.CV_64F, [-h, h, 0, h, h, 0, h, -h, 0, -h, -h, 0]); // y up, z out of the tag
+  const K = cv.matFromArray(3, 3, cv.CV_64F, [f, 0, rgba.cols / 2, 0, f, rgba.rows / 2, 0, 0, 1]);
+  const dist = cv.Mat.zeros(4, 1, cv.CV_64F), rvec = new cv.Mat(), tvec = new cv.Mat(), R = new cv.Mat();
+  const out = [];
+  for (let i = 0; i < corners.size(); i++) {
+    const c = corners.get(i), px = Array.from(c.data32F);
+    const img = cv.matFromArray(4, 2, cv.CV_64F, px);
+    cv.solvePnP(obj, img, K, dist, rvec, tvec); // the IPPE solvers of this build put the camera behind the tag at some angles
+    cv.Rodrigues(rvec, R);
+    const r = R.data64F, t = tvec.data64F;
+    out.push({ id: ids.data32S[i], px, fx: r[6], fz: r[8],          // camera forward = third row of R
+               x: -(r[0] * t[0] + r[3] * t[1] + r[6] * t[2]),       // camera position = -Rᵀt
+               z: -(r[2] * t[0] + r[5] * t[1] + r[8] * t[2]) });
+    c.delete(); img.delete();
+  }
+  for (const m of [gray, corners, ids, obj, K, dist, rvec, tvec, R]) m.delete();
+  return out;
+}
+// </core>
+
+let detector;
+(async () => {
+  if (cv instanceof Promise) self.cv = await cv;
+  else if (!cv.Mat) await new Promise(r => cv.onRuntimeInitialized = r);
+  detector = makeDetector(cv);
+  postMessage({ ready: true });
+})();
+onmessage = ({ data: { pixels, width, height, tagM, f } }) => {
+  const rgba = new cv.Mat(height, width, cv.CV_8UC4);
+  rgba.data.set(new Uint8Array(pixels));
+  const tags = locate(cv, detector, rgba, tagM, f);
+  rgba.delete();
+  postMessage({ tags });
+};
+</script>
+
+<script>
+// Same ids and names as TAGS in apriltag.py.
+const TAGS = ["Main Stage", "Second Stage", "Coca-Cola stand", "Food court", "VIP deck", "Main entrance"];
+const FOCAL = 0.8;     // focal length / long side of the frame: a typical phone main camera in video mode
+const DETECT_PX = 960; // long side of the frames sent to the detector
+const TAU_S = 0.15;    // the dot closes ~2/3 of the gap to the newest measurement in this time
+const LOST_S = 0.5;    // without a detection for this long the tag counts as lost
+const OPENCV = new URL("opencv.js", location.href).href; // served by apriltag_demo.py
+
+const $ = id => document.getElementById(id);
+const tagName = id => TAGS[id] ?? `tag #${id}`;
+
+function showTag(id) {
+  $("locator").hidden = true;
+  $("tagview").hidden = false;
+  $("caption").textContent = `#${id} ${TAGS[id] ?? ""} · 10 cm wide on a 16" MacBook Pro at 100 % zoom, on other screens measure the black square`;
+  const script = document.createElement("script");
+  script.src = OPENCV;
+  script.onload = async () => {
+    if (cv instanceof Promise) window.cv = await cv;
+    else if (!cv.Mat) await new Promise(r => cv.onRuntimeInitialized = r);
+    const img = new cv.Mat();
+    cv.generateImageMarker(cv.getPredefinedDictionary(cv.DICT_APRILTAG_36h11), id, 800, img, 1);
+    cv.imshow("tag", img);
+    img.delete();
+  };
+  document.head.append(script);
+}
+
+async function runLocator() {
+  const where = $("where"), video = $("video"), outline = $("outline");
+  const grab = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+  let busy = true;     // the worker is loading or still on the previous frame
+  let target = null;   // newest measurement
+  let shown = null;    // what the map draws: glides towards target
+  let seenAt = -1e9, textAt = 0, last = performance.now();
+
+  // The detector starts loading right away, in parallel with the camera prompt.
+  const source = `importScripts(${JSON.stringify(OPENCV)});\n${$("worker").textContent}`;
+  const worker = new Worker(URL.createObjectURL(new Blob([source], { type: "text/javascript" })));
+  worker.onerror = () => where.textContent = "The detector did not load: reload the page";
+  worker.onmessage = ({ data }) => {
+    busy = false;
+    if (!data.tags) return;
+    const t = data.tags.find(t => target && t.id === target.id) ?? data.tags[0];
+    const g = outline.getContext("2d");
+    g.clearRect(0, 0, outline.width, outline.height);
+    if (!t) return;
+    target = t; seenAt = performance.now();
+    g.strokeStyle = "#3ddc97"; g.lineWidth = outline.width / 150;
+    g.beginPath();
+    for (let i = 0; i < 8; i += 2) g.lineTo(t.px[i], t.px[i + 1]);
+    g.closePath(); g.stroke();
+  };
+
+  drawMap(null);
+  if (!navigator.mediaDevices) return where.textContent = "The camera needs https: open the https link";
+  try {
+    video.srcObject = await navigator.mediaDevices.getUserMedia(
+      { video: { facingMode: "environment", width: { ideal: 1280 }, height: { ideal: 720 } } });
+  } catch (e) {
+    return where.textContent = `No camera: ${e.message}. Allow it and reload`;
+  }
+
+  (function frame(now) {
+    requestAnimationFrame(frame);
+    const dt = Math.min(0.1, (now - last) / 1000) || 0; last = now;
+
+    if (!busy && video.videoWidth) { // hand the worker one frame at a time, so frames never queue up
+      const s = Math.min(1, DETECT_PX / Math.max(video.videoWidth, video.videoHeight));
+      const w = Math.round(video.videoWidth * s), h = Math.round(video.videoHeight * s);
+      if (grab.canvas.width !== w) { grab.canvas.width = outline.width = w; grab.canvas.height = outline.height = h; }
+      grab.drawImage(video, 0, 0, w, h);
+      const pixels = grab.getImageData(0, 0, w, h).data.buffer;
+      busy = true;
+      worker.postMessage({ pixels, width: w, height: h, tagM: $("size").value / 100, f: FOCAL * Math.max(w, h) }, [pixels]);
+    }
+
+    if (target) {
+      if (!shown || shown.id !== target.id) shown = { ...target };
+      const k = 1 - Math.exp(-dt / TAU_S);
+      for (const key of ["x", "z", "fx", "fz"]) shown[key] += k * (target[key] - shown[key]);
+      shown.seen = now - seenAt < LOST_S * 1000;
+    }
+    drawMap(shown);
+
+    if (now - textAt > 200) { // 5 times a second, so the digits stay readable
+      textAt = now;
+      if (shown?.seen) {
+        const deg = Math.round(Math.atan2(shown.x, shown.z) * 180 / Math.PI);
+        const side = deg ? `${Math.abs(deg)}° ${deg > 0 ? "right" : "left"} of` : "straight in front of";
+        where.textContent = `${Math.hypot(shown.x, shown.z).toFixed(2)} m, ${side} ${tagName(shown.id)}`;
+      } else {
+        where.textContent = busy && !target && seenAt < 0 && !outline.width ? "Loading the detector…" : "Point the camera at the tag";
+      }
+    }
+  })(last);
+}
+
+// Top-down map: the tag is the bar at the top facing down the screen, rings are distances from it.
+function drawMap(pose) {
+  const map = $("map"), dpr = devicePixelRatio || 1, W = map.clientWidth, H = Math.round(W * 0.85);
+  if (map.width !== Math.round(W * dpr)) { map.width = Math.round(W * dpr); map.height = Math.round(H * dpr); map.style.height = H + "px"; }
+  const g = map.getContext("2d"), css = getComputedStyle(document.documentElement);
+  const [dim, tagC, you] = ["--dim", "--tag", "--you"].map(v => css.getPropertyValue(v));
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, W, H);
+  g.font = "13px system-ui, sans-serif";
+  const cx = W / 2, top = 34;
+  const range = pose ? Math.max(1, Math.ceil(Math.hypot(pose.x, pose.z) * 2.6) / 2) : 1; // metres from tag to map bottom
+  const scale = (H - top - 14) / range;
+
+  g.strokeStyle = g.fillStyle = dim; g.lineWidth = 1; g.globalAlpha = 0.6; g.textAlign = "left";
+  for (let i = 1; i <= 4; i++) {
+    g.beginPath(); g.arc(cx, top, scale * range * i / 4, 0, Math.PI); g.stroke();
+    g.fillText(`${(range * i / 4).toFixed(2)} m`, cx + 5, top + scale * range * i / 4 - 4);
+  }
+  g.globalAlpha = 1;
+  g.fillStyle = tagC; g.fillRect(cx - 24, top - 5, 48, 5);
+  g.textAlign = "center";
+  g.fillText(pose ? tagName(pose.id) : "tag", cx, top - 12);
+  if (!pose) return;
+
+  const px = cx + pose.x * scale, py = top + pose.z * scale, a = Math.atan2(pose.fz, pose.fx);
+  const alpha = pose.seen ? 1 : 0.35;
+  g.fillStyle = you;
+  g.globalAlpha = alpha * 0.3; // field of view
+  g.beginPath(); g.moveTo(px, py); g.arc(px, py, 46, a - 0.5, a + 0.5); g.closePath(); g.fill();
+  g.globalAlpha = alpha;
+  g.beginPath(); g.arc(px, py, 8, 0, 2 * Math.PI); g.fill();
+  g.fillText("you", px, py + 24);
+}
+
+const tag = location.hash.match(/^#tag(\d*)$/);
+onhashchange = () => location.reload();
+tag ? showTag(+(tag[1] || 2)) : runLocator();
+</script>
+</body>
+</html>
