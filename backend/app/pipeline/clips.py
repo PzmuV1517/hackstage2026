@@ -1,6 +1,8 @@
 """Clip rendering: the studio song as audio, cutting between the synced cameras. Owner: BE1."""
 import subprocess
 import sys
+import tempfile
+from pathlib import Path
 
 CUT_S = 3.0  # ponytail: fixed-length cuts; cut on beats/drops when sync exposes them
 W, H = 720, 1280  # portrait, like the phones that filmed it
@@ -37,22 +39,25 @@ def plan(segments_by_video):
 
 def render_clip(song_play, segments_by_video, out_path):
     """song_play: SongPlay dict with "audioPath"; segments_by_video: {local_video_path: [segment, ...]}.
-    Writes the mp4 to out_path."""
+    Writes the mp4 to out_path. Each shot is encoded on its own (memory stays flat for a full song),
+    then the shots are joined without re-encoding and the studio audio is laid over them."""
     p = plan(segments_by_video)
     if not p:
         raise ValueError("no synced segments")
     start, end, shots = p
-    cmd = ["ffmpeg", "-y", "-loglevel", "error"]
-    for path, vs, _, d in shots:
-        cmd += ["-ss", f"{vs:.3f}", "-t", f"{d:.3f}", "-i", str(path)]
-    cmd += ["-ss", f"{start:.3f}", "-t", f"{end - start:.3f}", "-i", str(song_play["audioPath"])]
-    fit = f"scale={W}:{H}:force_original_aspect_ratio=decrease,pad={W}:{H}:(ow-iw)/2:(oh-ih)/2,fps=30,setsar=1,setpts=PTS-STARTPTS"
-    graph = ";".join(f"[{i}:v]{fit}[v{i}]" for i in range(len(shots)))
-    graph += ";" + "".join(f"[v{i}]" for i in range(len(shots))) + f"concat=n={len(shots)}:v=1:a=0[v]"
-    cmd += ["-filter_complex", graph, "-map", "[v]", "-map", f"{len(shots)}:a",
-            "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p",
-            "-c:a", "aac", "-b:a", "160k", "-shortest", "-movflags", "+faststart", str(out_path)]
-    subprocess.run(cmd, check=True)
+    fit = f"scale={W}:{H}:force_original_aspect_ratio=decrease,pad={W}:{H}:(ow-iw)/2:(oh-ih)/2,fps=30,setsar=1"
+    with tempfile.TemporaryDirectory() as tmp:
+        files = []
+        for i, (path, vs, _, d) in enumerate(shots):
+            f = Path(tmp) / f"{i:04d}.mp4"
+            subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-ss", f"{vs:.3f}", "-t", f"{d:.3f}", "-i", str(path), "-an", "-vf", fit,
+                            "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p", str(f)], check=True)
+            files.append(f)
+        (Path(tmp) / "list.txt").write_text("".join(f"file '{f}'\n" for f in files))
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", str(Path(tmp) / "list.txt"),
+                        "-ss", f"{start:.3f}", "-t", f"{end - start:.3f}", "-i", str(song_play["audioPath"]),
+                        "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a", "160k", "-shortest",
+                        "-movflags", "+faststart", str(out_path)], check=True)
 
 
 if __name__ == "__main__":  # self-check: python3 -m app.pipeline.clips (from backend/)
