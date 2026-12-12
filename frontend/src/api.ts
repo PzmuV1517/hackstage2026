@@ -5,6 +5,7 @@ import type {
 import { Platform } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import { demoLogin, demoRestore, demoSignOut } from './player/demoAccount';
+import { shift } from './utils/time';
 import user from '../../contract/mocks/user.json';
 import userVideos from '../../contract/mocks/user-videos.json';
 import festival from '../../contract/mocks/festival.json';
@@ -32,8 +33,10 @@ export function onSessionExpired(handler: () => void) {
   onExpired = handler;
 }
 
-export const demoTime = USE_MOCKS ? snapshot.at : undefined;
-export const demoStart = USE_MOCKS ? activity.items[0]?.at : undefined;
+// Mocks open on the fixture moment; a server demo can open on a replayed moment with EXPO_PUBLIC_DEMO_TIME.
+const replay = process.env.EXPO_PUBLIC_DEMO_TIME || undefined;
+export const demoTime = USE_MOCKS ? snapshot.at : replay;
+export const demoStart = USE_MOCKS ? activity.items[0]?.at : replay && shift(replay, -15);
 type List<T> = { items: T[] };
 type Options = {
   signal?: AbortSignal;
