@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { ActivityBucket, Festival, MapSnapshot, Mission, Performance } from '../../../contract/types';
-import { currentUserId, demoStart, demoTime, getActivity, getFestival, getMap, getMissions, getPerformances, USE_MOCKS } from '../api';
+import { demoStart, demoTime, getActivity, getFestival, getMap, getMissions, getPerformances, USE_MOCKS } from '../api';
 import { shift } from '../utils/time';
 import { mapPins } from './CoordinateAdapter';
 
-export async function loadFestival() {
+export async function loadFestival(userId: string) {
   const [festival, shows, missions] = await Promise.all([
-    getFestival(), getPerformances(), currentUserId ? getMissions(currentUserId) : { items: [] },
+    getFestival(), getPerformances(), getMissions(userId),
   ]);
   return { festival, shows: shows.items, missions: missions.items };
 }

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Platform, View } from 'react-native';
+import { ActivityIndicator, Platform, View } from 'react-native';
 import { router, useIsFocused, useLocalSearchParams } from 'expo-router';
 import { ArrowUpFromLine, Check, Film, Play, Plus, Replace } from 'lucide-react-native';
 import type { Video } from '../../../../contract/types';
@@ -16,7 +16,7 @@ import { color, radius, space, ui } from '../../../src/theme';
 export default function Upload() {
   const account = useAccount();
   const { missionId } = useLocalSearchParams<{ missionId?: string }>();
-  if (!account) return null;
+  if (!account) return <Screen title="Upload"><ActivityIndicator color={color.accent} accessibilityLabel="Loading profile" /></Screen>;
   if (!account.user) return <Screen title="Upload"><ProfileForm /></Screen>;
   return <UploadForm key={account.user.username} user={account.user} missionId={missionId} />;
 }
@@ -52,7 +52,7 @@ function UploadForm({ user, missionId }: { user: { id: string; username: string 
         const uri = Platform.OS === 'web' ? URL.createObjectURL(selection.file as File) : selection.uri;
         setPreviewId(addPreview(selection.name, uri));
       } else {
-        setUploaded(await uploadVideo(user.id, selection.file, missionId));
+        setUploaded(await uploadVideo(selection.file, missionId));
       }
       setSelection(null);
     } catch (e) {
