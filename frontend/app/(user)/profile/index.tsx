@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
 import { ActivityIndicator } from 'react-native';
-import { useIsFocused } from 'expo-router';
-import { Settings2 } from 'lucide-react-native';
+import { router, useIsFocused } from 'expo-router';
+import { Settings2, Upload } from 'lucide-react-native';
 import type { LibraryClip, LibraryVideo, Profile } from '../../../../contract/types';
 import { getUserClips, getUserVideos, USE_MOCKS } from '../../../src/api';
 import { Press } from '../../../src/components/AnimatedTabs';
 import { useAccount, type Preview } from '../../../src/player/account';
 import { AccountSettings } from '../../../src/player/AccountSettings';
 import { AgreementPrompt } from '../../../src/player/Agreement';
+import { Pill } from '../../../src/player/Media';
 import { Moments } from '../../../src/player/Moments';
 import { ProfileCard } from '../../../src/player/ProfileCard';
 import { ProfileForm } from '../../../src/player/ProfileForm';
@@ -50,6 +51,7 @@ function Hub({ user, previews }: { user: Profile; previews: Preview[] }) {
     <Settings2 color={color.text} size={21} />
   </Press>}>
     <ProfileCard user={user} counts={library && ready && !error ? [library.videos.length, ready.length, editions.size] : undefined} />
+    <Pill label="Upload a video" icon={Upload} onPress={() => router.push('/missions/submit')} />
     <Moments videos={USE_MOCKS ? previews : library?.videos} clips={ready} error={error}
       rendering={!!library?.clips.some(c => c.status === 'rendering')} refresh={() => retry(n => n + 1)} />
     {sheet === 'settings' && <AccountSettings user={user} close={() => show(undefined)} review={() => show('agreement')} />}
