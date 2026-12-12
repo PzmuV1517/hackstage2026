@@ -1,110 +1,117 @@
-import { useRef } from 'react';
-import { Image, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { useState } from 'react';
+import { Image, View } from 'react-native';
 import { router } from 'expo-router';
-import { Check, Flag, MapPin, Navigation, PersonWalking } from 'lucide-react-native';
-import Animated, { useReducedMotion, ZoomIn } from 'react-native-reanimated';
-import { DEMO_MODE } from '../api';
+import { ArrowRight, Check, ChevronRight, Coins, MapPin, PersonWalking } from 'lucide-react-native';
+import { acceptChallenge } from '../api';
 import { Press, tick } from '../components/AnimatedTabs';
 import { Label } from '../components/UI';
 import { color, fonts, ui } from '../theme';
-import { clock, date } from '../utils/time';
+import { useObjectives } from './MissionProvider';
+import { message, paramsFor, type Objective } from './model';
+import { Notice, number, TikTokMark } from './Shared';
 import { styles } from './styles';
-import type { MissionItem } from './useMissions';
 
-type Props = { item: MissionItem };
-export type OpenDetails = (id: string, y: number, height: number) => void;
+type Props = { item: Objective };
 
-export function MissionCover({ item, expanded = false }: Props & { expanded?: boolean }) {
-  const available = item.status === 'Available';
-  return <View style={[styles.image, expanded && { aspectRatio: 2.04 }]}>
-    <Image source={item.image} resizeMode="cover" style={[StyleSheet.absoluteFill, { width: '100%', height: '100%' }]} />
-    <View style={[ui.row, styles.badge, { position: 'absolute', top: 13, left: 15, gap: 6,
-      backgroundColor: available ? '#902bd6e8' : '#17151ff0', borderWidth: 1,
-      borderColor: available ? '#ce81ff' : color.rim }]}>
-      <Flag size={12} color={color.text} strokeWidth={2.2} />
-      <Label style={[styles.badgeText, { fontSize: 11 }]}>{item.status.toUpperCase()}</Label>
+export function MissionCover({ item, expanded, featured }: Props & { expanded?: boolean; featured?: boolean }) {
+  const challenge = item.kind === 'tiktok' ? item.challenge : undefined;
+  const reward = challenge?.claim?.status === 'passed' ? challenge.claim.points : challenge?.points;
+  const badge = featured ? 'FEATURED' : challenge?.brand ? 'SPONSORED' : challenge ? 'TIKTOK' : 'ON SITE';
+  return <View style={{ width: '100%', aspectRatio: expanded ? 1.86 : featured ? 2.4 : 2.9, backgroundColor: '#17101e' }}>
+    <Image source={item.image} style={styles.image} />
+    <View style={[ui.between, { padding: 13 }]}>
+      <View style={[styles.badge, { backgroundColor: '#d487ff' }]}>
+        <Label style={[styles.tag, { color: '#180723', fontSize: 10 }]}>{badge}</Label>
+      </View>
+      {!!reward && <View style={[styles.badge, ui.row, { backgroundColor: '#090906ed', gap: 5, borderColor: color.accent, borderWidth: 1 }]}>
+        <Coins size={14} color={color.accent} />
+        <Label style={[styles.tag, { fontSize: 12, color: color.accent }]}>+{number(reward)} credits</Label>
+      </View>}
     </View>
   </View>;
 }
 
-export function Destination({ item }: Props) {
-  const { width, fontScale } = useWindowDimensions();
-  const compact = width < 410;
-  const { estimate, location } = item;
-  const detail = { fontSize: compact ? 12 : 13, color: '#dbdaeb', letterSpacing: -0.1 };
-  return <View style={[ui.row, { flexWrap: 'wrap', columnGap: width < 390 ? 7 : compact ? 9 : 13, rowGap: 6 }]}>
+export function Metadata({ item }: Props) {
+  const site = item.kind === 'location' ? item.site : undefined;
+  const estimate = site?.estimate;
+  const brand = item.kind === 'tiktok' ? item.challenge.brand : null;
+  const failed = item.kind === 'tiktok' && ['failed', 'not_found'].includes(item.challenge.claim?.status ?? '');
+  const tint = failed ? color.sponsor : item.group === 'In Review' ? '#d394ff' :
+    (item.status === 'Ended' || item.status === 'Upcoming') ? color.secondary : color.accent;
+  return <View style={[ui.row, { flexWrap: 'wrap', columnGap: 12, rowGap: 6 }]}>
+    <View style={[ui.row, { gap: 5 }]}>
+      {item.group === 'Completed' ? <Check size={15} color={tint} /> :
+        <View style={{ width: 6, height: 6, backgroundColor: tint, borderRadius: 4 }} />}
+      <Label style={[styles.tag, { fontSize: 12, color: tint }]}>{item.status}</Label>
+    </View>
     <View style={[ui.row, { gap: 5, maxWidth: '100%' }]}>
-      <MapPin size={16} color="#c5c4db" />
-      <Label style={[detail, { flexShrink: 1 }]}>{location}</Label>
+      {site ? <MapPin size={14} color={color.silver} /> : <TikTokMark size={14} />}
+      <Label style={[styles.small, { flexShrink: 1, color: color.silver }]}>{site ? site.location : brand ? 'TikTok · ' + brand : 'TikTok'}</Label>
     </View>
-    {!!estimate && <>
-      {width >= 390 && fontScale <= 1 && <View style={[styles.divider, { height: 15, marginVertical: 0, alignSelf: 'center' }]} />}
-      <View style={[ui.row, { gap: 5 }]}>
-        <PersonWalking size={17} color="#c5c4db" />
-        <Label style={detail}>{estimate.minutes} min · {estimate.metres} m</Label>
-      </View>
-      <View style={{ borderColor: '#65647a', backgroundColor: '#272733', borderWidth: 1, borderRadius: 12, paddingHorizontal: 8, paddingVertical: 2 }}>
-        <Label style={{ fontSize: 10, color: '#cecadf' }}>Demo estimate</Label>
-      </View>
-    </>}
+    {estimate && <View style={[ui.row, { gap: 4 }]}>
+      <PersonWalking size={15} color={color.silver} />
+      <Label style={[styles.small, { color: color.silver }]}>{estimate.minutes} min · {estimate.metres} m</Label>
+    </View>}
   </View>;
 }
 
-export function MissionDirectionsButton({ item, close }: Props & { close?: () => void }) {
-  if (item.status !== 'Available') return null;
-  if (!item.estimate) return <Label style={styles.body}>{DEMO_MODE
-    ? 'No connected route from this demo location.' : 'Directions are unavailable until the festival map is calibrated.'}</Label>;
-  return <Press accessibilityLabel="Get directions" style={[ui.row, ui.control, { backgroundColor: color.accent }]}
-    onPress={() => {
+export function Accept({ item, inCard = false }: Props & { inCard?: boolean }) {
+  const { update } = useObjectives();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function accept() {
+    if (busy || item.kind !== 'tiktok' || item.challenge.claim) return;
+    setBusy(true);
+    setError('');
+    try {
+      const result = await acceptChallenge(item.challenge.id);
+      update(result);
       tick();
-      close?.();
-      router.navigate({ pathname: '/map', params: { missionId: item.mission.id, demoLocation: '1' } });
-    }}>
-    <Navigation size={20} color={color.bg} strokeWidth={2.3} />
-    <Label style={[styles.action, { color: color.bg }]}>Get directions</Label>
-  </Press>;
-}
-
-function CompletedMissionCard({ item }: Props) {
-  const { width } = useWindowDimensions();
-  const reduced = useReducedMotion();
-  const compact = width < 410;
-  return <View style={[ui.row, { padding: compact ? 10 : 12, gap: compact ? 10 : 13 }]}>
-    <Animated.View entering={reduced ? undefined : ZoomIn.springify().damping(16)} style={[ui.center, { width: 23, height: 23, borderRadius: 12, backgroundColor: color.accent }]}>
-      <Check color={color.bg} size={16} strokeWidth={3} />
-    </Animated.View>
-    <Image source={item.image} style={{ width: width < 360 ? 51 : compact ? 72 : 80,
-      height: width < 360 ? 42 : compact ? 54 : 60, borderRadius: 11 }} />
-    <View style={styles.divider} />
-    <View style={{ flex: 1, gap: 6 }}>
-      <Label style={{ fontFamily: fonts.heading, fontSize: compact ? 14 : 15, lineHeight: compact ? 16 : 18, letterSpacing: -0.3 }}>
-        {item.mission.title}
-      </Label>
-      <View style={[styles.badge, { backgroundColor: '#303038', paddingHorizontal: 13 }]}>
-        <Label style={[styles.badgeText, { color: '#bdbdce' }]}>COMPLETED</Label>
-      </View>
-    </View>
+      if (inCard) router.push({ pathname: '/missions/detail', params: paramsFor(item) });
+    } catch (e) { setError(message(e)); }
+    finally { setBusy(false); }
+  }
+  return <View style={{ gap: 8 }}>
+    {!!error && <Notice>{error}</Notice>}
+    <Press accessibilityLabel="Accept mission" disabled={busy} onPress={accept}
+      style={[ui.control, ui.row, { backgroundColor: color.accent, minHeight: inCard ? 43 : 52, opacity: busy ? 0.6 : 1 }]}>
+      <Check color={color.bg} size={19} strokeWidth={2.5} />
+      <Label style={{ color: color.bg, fontFamily: fonts.medium }}>{busy ? 'Accepting…' : 'Accept mission'}</Label>
+    </Press>
   </View>;
 }
 
-export function MissionCard({ item, open }: Props & { open: OpenDetails }) {
-  const card = useRef<React.ComponentRef<typeof View>>(null);
-  const { mission, status } = item;
-  const { width } = useWindowDimensions();
-  const available = status === 'Available';
-  return <View ref={card} collapsable={false} style={styles.surface}>
-    <Press accessibilityLabel={status + ' · ' + mission.title} accessibilityHint="Open mission details"
-      style={{ alignItems: 'stretch' }} pressedScale={0.98}
-      onPress={() => card.current?.measureInWindow((_, y, __, height) => open(mission.id, y, height))}>
-      {mission.completed ? <CompletedMissionCard item={item} /> : <>
-        <MissionCover item={item} />
-        <View style={{ gap: width < 410 ? 7 : 9, paddingHorizontal: width < 410 ? 13 : 16, paddingTop: 9, paddingBottom: 11 }}>
-          <Label style={[styles.title, { maxWidth: '86%' }, width < 410 && { fontSize: 20, lineHeight: 22 }]}>{mission.title.replaceAll('-', '‑')}</Label>
-          <Destination item={item} />
-          {!available && <Label style={styles.body}>{date(mission.startsAt)} · {clock(mission.startsAt)} – {clock(mission.endsAt)}</Label>}
+export function MissionCard({ item, featured }: Props & { featured: boolean }) {
+  const params = paramsFor(item);
+  const detail = () => router.push({ pathname: '/missions/detail', params });
+  const challenge = item.kind === 'tiktok' ? item.challenge : undefined;
+  const verification = challenge?.claim && challenge.claim.status !== 'accepted';
+  const next = () => {
+    if (verification && item.group === 'In Progress') router.push({ pathname: '/missions/submit', params });
+    else if (verification) router.push({ pathname: '/missions/verification', params });
+    else detail();
+  };
+  return <View style={[styles.surface, featured && { borderColor: '#793d91', backgroundColor: '#19131e',
+    boxShadow: 'inset 0px -14px 36px #710b891c' }]}>
+    <Press accessibilityLabel={item.title} accessibilityHint="Open mission details" style={{ alignItems: 'stretch' }}
+      pressedScale={0.98} onPress={detail}>
+      <MissionCover item={item} featured={featured} />
+      <View style={{ padding: 15, paddingBottom: 10, gap: 8 }}>
+        <View style={ui.between}>
+          <Label style={[styles.section, { flex: 1, fontSize: featured ? 22 : 20 }]}>{item.title.replaceAll('-', '‑')}</Label>
+          <ChevronRight color={color.text} size={21} />
         </View>
-      </>}
+        <Metadata item={item} />
+        <Label style={[styles.body, { fontSize: 13, lineHeight: 18 }]}>{item.description}</Label>
+      </View>
     </Press>
-    {available && <View style={{ paddingHorizontal: 10, paddingBottom: 12 }}><MissionDirectionsButton item={item} /></View>}
+    <View style={{ paddingHorizontal: 13, paddingBottom: 13, paddingTop: 3 }}>
+      {challenge && !challenge.claim ? <Accept item={item} inCard /> :
+        <Press accessibilityLabel={item.action} onPress={next} style={[ui.control, ui.row,
+          { borderWidth: 1, borderColor: featured ? '#9155ac' : '#413e46', backgroundColor: featured ? '#35203f' : '#242327' }]}>
+          <Label style={{ fontFamily: fonts.medium, fontSize: 14 }}>{item.action}</Label>
+          <ArrowRight size={17} color={color.text} />
+        </Press>}
+    </View>
   </View>;
 }

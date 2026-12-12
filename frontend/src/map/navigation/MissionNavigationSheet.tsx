@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import { View } from 'react-native';
-import { CheckCircle2, Crosshair, Flag, Footprints, Pause, Upload } from 'lucide-react-native';
+import { CheckCircle2, ChevronRight, Crosshair, Flag, Footprints, Pause, Upload } from 'lucide-react-native';
 import Animated, { FadeIn, ZoomIn, useAnimatedStyle, withTiming } from 'react-native-reanimated';
 import { Press, glass } from '../../components/AnimatedTabs';
 import { Label } from '../../components/UI';
@@ -30,9 +30,13 @@ export function MissionNavigationSheet({ nav, at, compact, expanded, start, rece
     <View style={ui.row}>
       {arrived ? <Animated.View entering={ZoomIn.springify()}><CheckCircle2 size={20} color={color.accent} /></Animated.View>
         : <Flag size={17} color="#d89bff" />}
-      <Label numberOfLines={compact ? 1 : 2} style={{ flex: 1, fontFamily: fonts.heading, letterSpacing: -0.3, fontSize: 15 }}>
-        {arrived ? 'You’ve arrived' : pin.name}
-      </Label>
+      <Press accessibilityLabel={'View mission · ' + pin.name} style={[ui.row, { flex: 1, minHeight: 28 }]}
+        onPress={() => router.navigate({ pathname: '/missions/detail', params: { missionId: mission.id, from: 'map' } })}>
+        <Label numberOfLines={compact ? 1 : 2} style={{ flex: 1, fontFamily: fonts.heading, letterSpacing: -0.3, fontSize: 15 }}>
+          {arrived ? 'You’ve arrived' : pin.name}
+        </Label>
+        <ChevronRight size={17} color={color.vip} />
+      </Press>
       {compact && route && !trip && <Press onPress={start}
         style={{ borderRadius: 16, paddingHorizontal: 10, height: 27, backgroundColor: color.accent }}>
         <Label style={[action, { color: color.bg }]}>Start</Label>
@@ -61,7 +65,7 @@ export function MissionNavigationSheet({ nav, at, compact, expanded, start, rece
       {arrived ? <View style={ui.row}>
         <Press style={button} onPress={close}><Label style={action}>Done</Label></Press>
         <Press style={[button, ui.row, { backgroundColor: color.accent }]} onPress={() =>
-          router.navigate({ pathname: '/upload', params: { missionId: mission.id } })}>
+          router.navigate({ pathname: '/missions/submit', params: { missionId: mission.id, from: 'map' } })}>
           <Upload color={color.bg} size={15} /><Label style={[action, { color: color.bg }]}>Upload video</Label>
         </Press>
       </View> : trip ? <View style={ui.row}>
