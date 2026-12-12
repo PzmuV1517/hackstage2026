@@ -28,7 +28,7 @@ Not used: Next.js, react-bits, Redis/Celery (FastAPI background tasks are enough
 | Who | Owns | Folder(s) |
 |---|---|---|
 | **FE1** ianis_psr | Map + heatmap + timeline, missions, organizer dashboard (web), API client | `frontend/app/(user)/map*`, `missions*`, `frontend/app/organizer/`, `frontend/src/api.ts`, `frontend/src/map/` |
-| **FE2** lucamiscoci | Username onboarding, upload flow, multicam player, clips, profile | `frontend/app/(user)/upload*`, `replay/`, `clips*`, `profile*`, `frontend/src/player/` |
+| **FE2** vladmiscoci | Username onboarding, upload flow, multicam player, clips, profile | `frontend/app/(user)/upload*`, `replay/`, `clips*`, `profile*`, `frontend/src/player/` |
 | **BE1** PzmuV1517 | FastAPI app, DB models, all routes, storage, pipeline orchestration, Cloudflare plan. **Owns the contract** | `backend/app/main.py`, `api/`, `db.py`, `models.py`, `storage.py`, `pipeline/run.py` |
 | **BE2** keremuteu | Audio: song identification + sync to the studio track, clip rendering, dashboard "top moments" | `backend/app/pipeline/sync.py`, `clips.py` |
 | **BE3** stoicescueric | Metadata parsing, AprilTag localization, GPS → map x/y, VLA filter slot, missions generation | `backend/app/pipeline/metadata.py`, `apriltag.py`, `filter.py`, `missions.py` |
