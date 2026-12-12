@@ -53,9 +53,10 @@ def process_video(video_id, path):
         x, y = to_map_xy(lat, lng)
         q("UPDATE videos SET lat = %s, lng = %s, x = %s, y = %s, location_source = %s WHERE id = %s", lat, lng, x, y, source, video_id)
 
-        ok, _ = is_festival_footage(path)
+        ok, reason, tags = is_festival_footage(path)
+        q("UPDATE videos SET tags = %s WHERE id = %s", tags, video_id)
         if not ok:
-            return reject(video_id, "not_festival")
+            return reject(video_id, reason)
         if one("""SELECT 1 FROM videos WHERE id <> %s AND status = 'accepted' AND captured_at = %s AND lat = %s AND lng = %s""", video_id, captured, lat, lng):
             return reject(video_id, "duplicate")  # ponytail: same time+place = same file; perceptual hashing if re-encodes get through
 
@@ -80,7 +81,7 @@ def process_video(video_id, path):
 
 
 def process_clip(clip_id, song_play_id):
-    rows = q("""SELECT v.id, v.storage_key, s.song_start_s, s.video_start_s, s.duration_s FROM segments s JOIN videos v ON v.id = s.video_id
+    rows = q("""SELECT v.id, v.storage_key, v.x, v.y, v.duration_s AS video_s, v.captured_at, s.song_start_s, s.video_start_s, s.duration_s FROM segments s JOIN videos v ON v.id = s.video_id
                 WHERE s.song_play_id = %s AND v.status = 'accepted' ORDER BY s.song_start_s""", song_play_id)
     try:
         with tempfile.TemporaryDirectory() as tmp:
@@ -90,7 +91,9 @@ def process_clip(clip_id, song_play_id):
                 if not local.exists():
                     storage.get(r["storage_key"], local)
                 by_video.setdefault(str(local), []).append(
-                    {"songPlayId": song_play_id, "songStartS": r["song_start_s"], "videoStartS": r["video_start_s"], "durationS": r["duration_s"]})
+                    {"songPlayId": song_play_id, "songStartS": r["song_start_s"], "videoStartS": r["video_start_s"], "durationS": r["duration_s"],
+                     "x": r["x"], "y": r["y"], "videoDurationS": r["video_s"],
+                     "capturedAtS": r["captured_at"] and r["captured_at"].timestamp()})
             if not by_video:
                 raise ValueError("no synced videos for this song")
             out = Path(tmp) / "clip.mp4"

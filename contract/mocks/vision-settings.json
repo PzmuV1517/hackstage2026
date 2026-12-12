@@ -1,0 +1,3 @@
+{
+  "prompt": "You check fan-filmed phone videos for a music festival replay app. You see frames sampled evenly across one video, each labeled with its time.\n\nJudge the whole video:\n- tags: 3 to 8 short lowercase tags for what the video shows.\n- reason: one short sentence on what the video shows and why you decided as you did.\n- festival: true if it was filmed at a live music event.\n- usable: true if most of the video is clear enough to watch in a multicam replay."
+}

@@ -4,8 +4,7 @@ import shutil
 import tempfile
 from datetime import datetime, timedelta
 
-from fastapi import BackgroundTasks, FastAPI, Form, Header, HTTPException, Query, Request, UploadFile
-from fastapi.encoders import jsonable_encoder
+from fastapi import BackgroundTasks, Depends, FastAPI, Form, HTTPException, Query, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -13,14 +12,18 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from app import storage
+from app import auth, storage
 from app.db import one, q
 from app.festival import FESTIVAL, PERFORMANCES, SONG_PLAYS, SONGS_DIR, song_play
+from app.pipeline.filter import get_prompt, set_prompt
 from app.pipeline.missions import missions_for_user
 from app.pipeline.run import process_clip, process_video
 
 app = FastAPI(title="hackstage2026 API")
-app.add_middleware(CORSMiddleware, allow_origins=os.environ.get("CORS_ORIGINS", "*").split(","), allow_methods=["*"], allow_headers=["*"])
+origins = [s.strip() for s in os.getenv("CORS_ORIGINS", "").split(",") if s.strip() not in ("", "*")]
+app.add_middleware(CORSMiddleware, allow_origins=origins or ["http://localhost:8081", "http://127.0.0.1:8081"],
+                   allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
+app.include_router(auth.router)
 app.mount("/media/songs", StaticFiles(directory=SONGS_DIR), name="songs")
 MAX_UPLOAD = 1024**3  # 1 GiB
 
@@ -41,11 +44,6 @@ def need(row, what="not found"):
     return row
 
 
-def user_from(header):
-    # TODO(auth): X-User-Id is trust-me identity, replace with real auth (see ORGANIZATION.md TODO)
-    return need(one("SELECT id FROM users WHERE id = %s", header), "unknown X-User-Id")["id"]
-
-
 VIDEO_SQL = """SELECT v.*, u.username, COALESCE((SELECT json_agg(json_build_object('songPlayId', s.song_play_id, 'songStartS', s.song_start_s,
     'videoStartS', s.video_start_s, 'durationS', s.duration_s) ORDER BY s.song_start_s) FROM segments s WHERE s.video_id = v.id), '[]') AS segments
     FROM videos v JOIN users u ON u.id = v.user_id"""
@@ -57,7 +55,7 @@ def video_out(r):
         "uploadedAt": r["uploaded_at"], "capturedAt": r["captured_at"], "durationS": r["duration_s"],
         "url": storage.url(r["preview_key"] or r["storage_key"]), "thumbnailUrl": storage.url(r["thumb_key"]),
         "location": r["x"] is not None and {"x": r["x"], "y": r["y"], "source": r["location_source"]} or None,
-        "segments": r["segments"], "missionId": r["mission_id"],
+        "segments": r["segments"], "missionId": r["mission_id"], "tags": r["tags"],
     }
 
 
@@ -67,24 +65,15 @@ def user_out(r):
 
 # --- users ---
 
-class NewUser(BaseModel):
-    username: str = Field(min_length=1, max_length=32, pattern=r"^[\w.\-]+$")
-
-
-@app.post("/api/users", status_code=201)
-def create_user(body: NewUser):
-    if r := one("INSERT INTO users (username) VALUES (%s) ON CONFLICT DO NOTHING RETURNING *", body.username):
-        return user_out(r)
-    return JSONResponse(jsonable_encoder(user_out(one("SELECT * FROM users WHERE username = %s", body.username))), 200)
-
-
 @app.get("/api/users/{id}")
 def get_user(id: str):
-    return user_out(need(one("SELECT * FROM users WHERE id = %s", id)))
+    return user_out(need(one("SELECT id, username, created_at FROM users WHERE id = %s", id)))
 
 
 @app.get("/api/users/{id}/videos")
-def user_videos(id: str):
+def user_videos(id: str, user=Depends(auth.current_user)):
+    if user["id"] != id:
+        raise HTTPException(403, "You can only view your own upload history.")
     return {"items": [video_out(r) for r in q(VIDEO_SQL + " WHERE v.user_id = %s ORDER BY v.uploaded_at DESC", id)]}
 
 
@@ -122,8 +111,7 @@ def activity(start: datetime = Query(alias="from"), to: datetime = Query(), buck
 # --- videos ---
 
 @app.post("/api/videos", status_code=202)
-def upload_video(bg: BackgroundTasks, file: UploadFile, missionId: str | None = Form(None), x_user_id: str = Header()):
-    user = user_from(x_user_id)
+def upload_video(bg: BackgroundTasks, file: UploadFile, missionId: str | None = Form(None), user=Depends(auth.current_user)):
     if missionId and len(missionId) > 100:
         raise HTTPException(400, "missionId too long")
     if not (file.content_type or "").startswith("video/"):
@@ -134,7 +122,7 @@ def upload_video(bg: BackgroundTasks, file: UploadFile, missionId: str | None = 
     if os.path.getsize(tmp.name) > MAX_UPLOAD:
         os.unlink(tmp.name)
         raise HTTPException(413, "file too large")
-    v = one("INSERT INTO videos (user_id, storage_key, mission_id) VALUES (%s, '', %s) RETURNING id", user, missionId)
+    v = one("INSERT INTO videos (user_id, storage_key, mission_id) VALUES (%s, '', %s) RETURNING id", user["id"], missionId)
     key = f"videos/{v['id']}{ext}"
     try:
         storage.put(tmp.name, key)
@@ -204,17 +192,16 @@ def clip_out(r):
 
 
 @app.post("/api/clips", status_code=202)
-def create_clip(bg: BackgroundTasks, body: NewClip, x_user_id: str = Header()):
-    user = user_from(x_user_id)
+def create_clip(bg: BackgroundTasks, body: NewClip, user=Depends(auth.current_user)):
     need(song_play(body.songPlayId), "unknown songPlayId")
-    c = one("INSERT INTO clips (user_id, song_play_id) VALUES (%s, %s) RETURNING *", user, body.songPlayId)
+    c = one("INSERT INTO clips (user_id, song_play_id) VALUES (%s, %s) RETURNING *", user["id"], body.songPlayId)
     bg.add_task(process_clip, c["id"], body.songPlayId)
     return clip_out(c)
 
 
 @app.get("/api/clips/{id}")
-def get_clip(id: str):
-    return clip_out(need(one("SELECT * FROM clips WHERE id = %s", id)))
+def get_clip(id: str, user=Depends(auth.current_user)):
+    return clip_out(need(one("SELECT * FROM clips WHERE id = %s AND user_id = %s", id, user["id"])))
 
 
 # --- organizer ---
@@ -226,13 +213,13 @@ def dashboard():
                     count(*) FILTER (WHERE status = 'accepted')::int AS accepted, count(*) FILTER (WHERE status = 'rejected')::int AS rejected,
                     count(*) FILTER (WHERE status = 'accepted' AND location_source = 'metadata')::int AS metadata,
                     count(*) FILTER (WHERE status = 'accepted' AND location_source = 'apriltag')::int AS apriltag FROM videos""")
-    reasons = {r: 0 for r in ("missing_metadata", "outside_festival", "not_festival", "no_song_match", "duplicate", "moderated", "processing_failed")}
+    reasons = {r: 0 for r in ("missing_metadata", "outside_festival", "not_festival", "unusable", "no_song_match", "duplicate", "moderated", "processing_failed")}
     reasons |= {r["reject_reason"]: r["n"] for r in q("SELECT reject_reason, count(*)::int AS n FROM videos WHERE status = 'rejected' GROUP BY 1")}
     cams = {r["song_play_id"]: r["n"] for r in q("""SELECT s.song_play_id, count(DISTINCT s.video_id)::int AS n FROM segments s
                                                     JOIN videos v ON v.id = s.video_id WHERE v.status = 'accepted' GROUP BY 1""")}
     # ponytail: top moments = busiest minutes by accepted uploads; BE2 can swap in audio-based moments
     top = q("""SELECT date_trunc('minute', v.captured_at) AS at, count(*)::int AS count, min(s.song_play_id) AS "songPlayId"
-               FROM videos v LEFT JOIN segments s ON s.video_id = v.id WHERE v.status = 'accepted' GROUP BY 1 ORDER BY 2 DESC LIMIT 5""")
+               FROM videos v LEFT JOIN segments s ON s.video_id = v.id WHERE v.status = 'accepted' AND v.captured_at IS NOT NULL GROUP BY 1 ORDER BY 2 DESC LIMIT 5""")
     return {
         "videos": {k: counts[k] for k in ("total", "processing", "accepted", "rejected")},
         "rejectReasons": reasons,
@@ -240,3 +227,26 @@ def dashboard():
         "songPlays": [{"songPlayId": id, "title": sp["title"], "artist": sp["artist"], "cameras": cams.get(id, 0)} for id, sp in SONG_PLAYS.items()],
         "topMoments": top,
     }
+
+
+class VisionSettings(BaseModel):
+    prompt: str = Field(max_length=10000)  # vision/api.py MAX_PROMPT
+
+
+def vision_settings(fn, *args):
+    try:
+        return {"prompt": fn(*args)}
+    except Exception as e:
+        raise HTTPException(503, f"vision classifier unavailable (is vision/api.py running and VISION_URL set?): {e}")
+
+
+@app.get("/api/vision-settings")
+def get_vision_settings():
+    # TODO(auth): organizer only
+    return vision_settings(get_prompt)
+
+
+@app.put("/api/vision-settings")
+def put_vision_settings(body: VisionSettings):
+    # TODO(auth): organizer only
+    return vision_settings(set_prompt, body.prompt)

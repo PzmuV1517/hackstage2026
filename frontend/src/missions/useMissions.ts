@@ -2,7 +2,7 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'r
 import { AppState } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import type { Festival, Mission } from '../../../contract/types';
-import { currentUserId, getFestival, getMissions, USE_MOCKS } from '../api';
+import { getFestival, getMissions, USE_MOCKS } from '../api';
 import { tick } from '../components/AnimatedTabs';
 import { mapPins } from '../map/CoordinateAdapter';
 import { DemoSession } from '../map/navigation/DemoSession';
@@ -43,7 +43,7 @@ export type MissionItem = ReturnType<typeof present>[number];
 
 export function useMissions() {
   const account = useAccount();
-  const userId = USE_MOCKS ? currentUserId : account?.user?.id ?? currentUserId;
+  const userId = account?.user?.id ?? '';
   const ready = USE_MOCKS || account !== undefined;
   const session = useContext(DemoSession);
   const [data, setData] = useState<Data>();
@@ -54,11 +54,6 @@ export function useMissions() {
 
   useFocusEffect(useCallback(() => {
     if (!ready) return;
-    if (!userId) {
-      setError('Open Profile to set up your Crowdly account and load missions.');
-      setRefreshing(false);
-      return;
-    }
     let active = true;
     let timer: ReturnType<typeof setTimeout>;
     let festival: Festival | undefined;
