@@ -3,4 +3,4 @@
 
 def sync_segments(path, captured_at):
     """-> list of {"songPlayId", "songStartS", "videoStartS", "durationS"}; only properly synced parts."""
-    return [{"songPlayId": "sp_1", "songStartS": 10.0, "videoStartS": 0.0, "durationS": 45.0}]
+    return [{"songPlayId": "skimask_01", "songStartS": 10.0, "videoStartS": 0.0, "durationS": 45.0}]

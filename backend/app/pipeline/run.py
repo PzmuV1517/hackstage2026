@@ -61,7 +61,7 @@ def process_video(video_id, path):
         q("UPDATE videos SET status = 'accepted' WHERE id = %s", video_id)
     except Exception:
         log.exception("processing %s failed", video_id)
-        reject(video_id, "no_song_match")  # ponytail: contract has no 'error' reason yet
+        reject(video_id, "processing_failed")
     finally:
         path.unlink(missing_ok=True)
         path.with_suffix(".jpg").unlink(missing_ok=True)

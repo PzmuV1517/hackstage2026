@@ -1,13 +1,13 @@
 {
   "festival": {
-    "name": "Beach, Please! 2025",
-    "startsAt": "2025-07-09T12:00:00+03:00",
-    "endsAt": "2025-07-14T08:00:00+03:00",
+    "name": "Beach, Please! 2026",
+    "startsAt": "2026-07-08T18:00:00+03:00",
+    "endsAt": "2026-07-13T06:00:00+03:00",
     "bounds": {
-      "north": 43.954,
-      "south": 43.947,
-      "east": 28.642,
-      "west": 28.632
+      "north": 43.968,
+      "south": 43.959,
+      "east": 28.649,
+      "west": 28.636
     },
     "stages": [
       {
@@ -56,26 +56,269 @@
   },
   "performances": [
     {
-      "id": "pf_1",
+      "id": "skimask",
       "stageId": "st_main",
-      "artist": "Headliner A",
-      "startsAt": "2025-07-10T22:00:00+03:00",
-      "endsAt": "2025-07-10T23:30:00+03:00",
+      "artist": "Ski Mask The Slump God",
+      "startsAt": "2026-07-10T23:37:00+03:00",
+      "endsAt": "2026-07-11T00:17:00+03:00",
       "setlist": [
         {
-          "id": "sp_1",
-          "title": "Song One",
-          "startsAt": "2025-07-10T22:05:00+03:00",
-          "durationS": 212
+          "id": "skimask_01",
+          "title": "Shibuya",
+          "startsAt": "2026-07-10T23:37:00+03:00",
+          "durationS": 150
         },
         {
-          "id": "sp_2",
-          "title": "Song Two",
-          "startsAt": "2025-07-10T22:09:30+03:00",
-          "durationS": 185
+          "id": "skimask_02",
+          "title": "BabyWipe",
+          "startsAt": "2026-07-10T23:39:30+03:00",
+          "durationS": 150
+        },
+        {
+          "id": "skimask_03",
+          "title": "LIFE IS SHORT",
+          "startsAt": "2026-07-10T23:42:00+03:00",
+          "durationS": 150
+        },
+        {
+          "id": "skimask_04",
+          "title": "Off the Wall!",
+          "startsAt": "2026-07-10T23:44:30+03:00",
+          "durationS": 150
+        },
+        {
+          "id": "skimask_05",
+          "title": "H2O",
+          "startsAt": "2026-07-10T23:47:00+03:00",
+          "durationS": 150
+        },
+        {
+          "id": "skimask_06",
+          "title": "Freddy Vs Jason",
+          "startsAt": "2026-07-10T23:49:30+03:00",
+          "durationS": 150
+        },
+        {
+          "id": "skimask_07",
+          "title": "R.I.P Roach",
+          "startsAt": "2026-07-10T23:52:00+03:00",
+          "durationS": 150
+        },
+        {
+          "id": "skimask_08",
+          "title": "Nuketown",
+          "startsAt": "2026-07-10T23:54:30+03:00",
+          "durationS": 150
+        },
+        {
+          "id": "skimask_09",
+          "title": "Jocelyn Flores",
+          "startsAt": "2026-07-10T23:57:00+03:00",
+          "durationS": 150
+        },
+        {
+          "id": "skimask_10",
+          "title": "SAD!",
+          "startsAt": "2026-07-10T23:59:30+03:00",
+          "durationS": 150
+        },
+        {
+          "id": "skimask_11",
+          "title": "Legends",
+          "startsAt": "2026-07-11T00:02:00+03:00",
+          "durationS": 150
+        },
+        {
+          "id": "skimask_12",
+          "title": "Faucet Failure",
+          "startsAt": "2026-07-11T00:04:30+03:00",
+          "durationS": 150
+        },
+        {
+          "id": "skimask_13",
+          "title": "BreakTheRules!",
+          "startsAt": "2026-07-11T00:07:00+03:00",
+          "durationS": 150
+        },
+        {
+          "id": "skimask_14",
+          "title": "Take a Step Back",
+          "startsAt": "2026-07-11T00:09:30+03:00",
+          "durationS": 150
+        },
+        {
+          "id": "skimask_15",
+          "title": "Look at Me!",
+          "startsAt": "2026-07-11T00:12:00+03:00",
+          "durationS": 150
+        },
+        {
+          "id": "skimask_16",
+          "title": "Catch Me Outside",
+          "startsAt": "2026-07-11T00:14:30+03:00",
+          "durationS": 150
+        }
+      ]
+    },
+    {
+      "id": "yeat",
+      "stageId": "st_main",
+      "artist": "Yeat",
+      "startsAt": "2026-07-11T01:03:00+03:00",
+      "endsAt": "2026-07-11T02:18:00+03:00",
+      "setlist": [
+        {
+          "id": "yeat_01",
+          "title": "Purpose General",
+          "startsAt": "2026-07-11T01:03:00+03:00",
+          "durationS": 180
+        },
+        {
+          "id": "yeat_02",
+          "title": "Turban",
+          "startsAt": "2026-07-11T01:06:00+03:00",
+          "durationS": 180
+        },
+        {
+          "id": "yeat_03",
+          "title": "Talk",
+          "startsAt": "2026-07-11T01:09:00+03:00",
+          "durationS": 180
+        },
+        {
+          "id": "yeat_04",
+          "title": "ORCHESTRATË",
+          "startsAt": "2026-07-11T01:12:00+03:00",
+          "durationS": 180
+        },
+        {
+          "id": "yeat_05",
+          "title": "Breathe",
+          "startsAt": "2026-07-11T01:15:00+03:00",
+          "durationS": 180
+        },
+        {
+          "id": "yeat_06",
+          "title": "IM YEAT",
+          "startsAt": "2026-07-11T01:18:00+03:00",
+          "durationS": 180
+        },
+        {
+          "id": "yeat_07",
+          "title": "OH I DID",
+          "startsAt": "2026-07-11T01:21:00+03:00",
+          "durationS": 180
+        },
+        {
+          "id": "yeat_08",
+          "title": "On tha linë",
+          "startsAt": "2026-07-11T01:24:00+03:00",
+          "durationS": 180
+        },
+        {
+          "id": "yeat_09",
+          "title": "THE BELL",
+          "startsAt": "2026-07-11T01:27:00+03:00",
+          "durationS": 180
+        },
+        {
+          "id": "yeat_10",
+          "title": "Hëavyweight",
+          "startsAt": "2026-07-11T01:30:00+03:00",
+          "durationS": 180
+        },
+        {
+          "id": "yeat_11",
+          "title": "Sorry Bout That",
+          "startsAt": "2026-07-11T01:33:00+03:00",
+          "durationS": 180
+        },
+        {
+          "id": "yeat_12",
+          "title": "Gët Busy",
+          "startsAt": "2026-07-11T01:36:00+03:00",
+          "durationS": 180
+        },
+        {
+          "id": "yeat_13",
+          "title": "Poppin",
+          "startsAt": "2026-07-11T01:39:00+03:00",
+          "durationS": 180
+        },
+        {
+          "id": "yeat_14",
+          "title": "Rendezvous",
+          "startsAt": "2026-07-11T01:42:00+03:00",
+          "durationS": 180
+        },
+        {
+          "id": "yeat_15",
+          "title": "Griddlë",
+          "startsAt": "2026-07-11T01:45:00+03:00",
+          "durationS": 180
+        },
+        {
+          "id": "yeat_16",
+          "title": "Flawlëss",
+          "startsAt": "2026-07-11T01:48:00+03:00",
+          "durationS": 180
+        },
+        {
+          "id": "yeat_17",
+          "title": "Swërved It",
+          "startsAt": "2026-07-11T01:51:00+03:00",
+          "durationS": 180
+        },
+        {
+          "id": "yeat_18",
+          "title": "COMË N GO",
+          "startsAt": "2026-07-11T01:54:00+03:00",
+          "durationS": 180
+        },
+        {
+          "id": "yeat_19",
+          "title": "DOG HOUSE",
+          "startsAt": "2026-07-11T01:57:00+03:00",
+          "durationS": 180
+        },
+        {
+          "id": "yeat_20",
+          "title": "Martian",
+          "startsAt": "2026-07-11T02:00:00+03:00",
+          "durationS": 180
+        },
+        {
+          "id": "yeat_21",
+          "title": "Monëy so big",
+          "startsAt": "2026-07-11T02:03:00+03:00",
+          "durationS": 180
+        },
+        {
+          "id": "yeat_22",
+          "title": "Out thë way",
+          "startsAt": "2026-07-11T02:06:00+03:00",
+          "durationS": 180
+        },
+        {
+          "id": "yeat_23",
+          "title": "If We Being Rëal",
+          "startsAt": "2026-07-11T02:09:00+03:00",
+          "durationS": 180
+        },
+        {
+          "id": "yeat_24",
+          "title": "Back Home",
+          "startsAt": "2026-07-11T02:12:00+03:00",
+          "durationS": 180
+        },
+        {
+          "id": "yeat_25",
+          "title": "IDGAF",
+          "startsAt": "2026-07-11T02:15:00+03:00",
+          "durationS": 180
         }
       ]
     }
   ],
-  "_todo": "Bounds/stage positions are approximate (Costinesti beach). Setlist is a placeholder until we know which performance the demo footage covers."
+  "_todo": "Setlists from setlist.fm; song start times are ESTIMATES (show start from the Euronews schedule + fixed song length) until the vision/videos annotations give real ones. Bounds centred on the demo clips' GPS; stage/place x,y still approximate."
 }

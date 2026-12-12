@@ -224,7 +224,7 @@ def dashboard():
                     count(*) FILTER (WHERE status = 'accepted')::int AS accepted, count(*) FILTER (WHERE status = 'rejected')::int AS rejected,
                     count(*) FILTER (WHERE status = 'accepted' AND location_source = 'metadata')::int AS metadata,
                     count(*) FILTER (WHERE status = 'accepted' AND location_source = 'apriltag')::int AS apriltag FROM videos""")
-    reasons = {r: 0 for r in ("missing_metadata", "outside_festival", "not_festival", "no_song_match", "duplicate", "moderated")}
+    reasons = {r: 0 for r in ("missing_metadata", "outside_festival", "not_festival", "no_song_match", "duplicate", "moderated", "processing_failed")}
     reasons |= {r["reject_reason"]: r["n"] for r in q("SELECT reject_reason, count(*)::int AS n FROM videos WHERE status = 'rejected' GROUP BY 1")}
     cams = {r["song_play_id"]: r["n"] for r in q("""SELECT s.song_play_id, count(DISTINCT s.video_id)::int AS n FROM segments s
                                                     JOIN videos v ON v.id = s.video_id WHERE v.status = 'accepted' GROUP BY 1""")}

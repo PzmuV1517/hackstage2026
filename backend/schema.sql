@@ -56,6 +56,7 @@ CREATE TABLE IF NOT EXISTS clips (
 
 -- ponytail: hand-written demo missions until BE3's missions.py generates them
 INSERT INTO missions (id, title, x, y, radius, starts_at, ends_at) VALUES
-  ('m_1', 'Film the crowd from the Coca-Cola stand', 0.2, 0.55, 0.05, '2025-07-10T22:00:00+03:00', '2025-07-10T23:30:00+03:00'),
-  ('m_2', 'Record the next chorus from the left side of the stage', 0.3, 0.25, 0.06, '2025-07-10T22:00:00+03:00', '2025-07-10T22:30:00+03:00')
-ON CONFLICT DO NOTHING;
+  ('m_1', 'Film the crowd from the Coca-Cola stand', 0.2, 0.55, 0.05, '2026-07-10T22:00:00+03:00', '2026-07-11T03:00:00+03:00'),
+  ('m_2', 'Record the next chorus from the left side of the stage', 0.3, 0.25, 0.06, '2026-07-10T23:30:00+03:00', '2026-07-11T00:30:00+03:00')
+ON CONFLICT (id) DO UPDATE SET title = EXCLUDED.title, x = EXCLUDED.x, y = EXCLUDED.y, radius = EXCLUDED.radius,
+  starts_at = EXCLUDED.starts_at, ends_at = EXCLUDED.ends_at;

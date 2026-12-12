@@ -49,7 +49,7 @@ user = check("/users", "user.json", method="POST", body={"username": "check_bot"
 assert call("POST", "/users", {"username": "check_bot"})["id"] == user["id"], "same username must return same user"
 check(f"/users/{user['id']}", "user.json")
 check("/festival", "festival.json")
-check("/performances", "performances.json")
+sp = check("/performances", "performances.json")["items"][0]["setlist"][0]["id"]
 check("/missions?userId=" + user["id"], "missions.json")
 
 with tempfile.TemporaryDirectory() as tmp:
@@ -66,11 +66,11 @@ print("video:", v["status"], v["rejectReason"])
 check(f"/videos/{v['id']}", "video-accepted.json")
 check(f"/users/{user['id']}/videos", "user-videos.json")
 check("/videos?limit=5", "videos.json")
-check("/map?at=2025-07-10T22:05:30%2B03:00&windowS=300", "map.json")
-check("/activity?from=2025-07-10T22:00:00%2B03:00&to=2025-07-10T22:30:00%2B03:00&bucketS=60", "activity.json")
-check("/song-plays/sp_1/multicam", "multicam.json")
+check("/map?at=2026-07-10T23:38:00%2B03:00&windowS=300", "map.json")
+check("/activity?from=2026-07-10T23:30:00%2B03:00&to=2026-07-11T00:00:00%2B03:00&bucketS=60", "activity.json")
+check(f"/song-plays/{sp}/multicam", "multicam.json")
 check("/dashboard", "dashboard.json")
-c = check("/clips", "clip-rendering.json", method="POST", body={"songPlayId": "sp_1"}, headers={"X-User-Id": user["id"]})
+c = check("/clips", "clip-rendering.json", method="POST", body={"songPlayId": sp}, headers={"X-User-Id": user["id"]})
 for _ in range(60):
     c = call("GET", f"/clips/{c['id']}")
     if c["status"] != "rendering":

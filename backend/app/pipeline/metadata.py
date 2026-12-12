@@ -4,4 +4,4 @@ from datetime import datetime
 
 def read_metadata(path):
     """-> {"capturedAt": tz-aware datetime, "lat": float, "lng": float, "durationS": float} or None if unusable."""
-    return {"capturedAt": datetime.fromisoformat("2025-07-10T22:05:10+03:00"), "lat": 43.9520, "lng": 28.6370, "durationS": 60.0}
+    return {"capturedAt": datetime.fromisoformat("2026-07-10T23:38:23+03:00"), "lat": 43.9641, "lng": 28.6421, "durationS": 60.0}
