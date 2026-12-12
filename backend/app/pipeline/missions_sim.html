@@ -1,0 +1,240 @@
+<!doctype html>
+<!-- Demo viewer for missions_sim.py. Don't open this file directly: run
+     python3 backend/app/pipeline/missions_sim.py out.html   and open out.html -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Crowd simulation</title>
+<style>
+:root { --bg:#f6f5f2; --panel:#fff; --line:#dedbd3; --text:#1c1b19; --muted:#6b6860; --accent:#d9480f;
+        --free:#2b6cb0; --bad:#a61e4d; --ok:#2b8a3e; --stage:#1c1b19; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg:#141413; --panel:#1e1e1c; --line:#35342f; --text:#eceae4; --muted:#9a968c; --accent:#ff8a4c;
+          --free:#74a9e0; --bad:#f783ac; --ok:#69db7c; --stage:#eceae4; } }
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--text); font:14px/1.45 system-ui, sans-serif; }
+header { padding:14px 16px 8px; display:flex; flex-wrap:wrap; gap:8px 16px; align-items:baseline; }
+h1 { font-size:18px; margin:0; } h2 { font-size:13px; margin:0 0 6px; color:var(--muted); font-weight:600; text-transform:uppercase; letter-spacing:.04em; }
+.muted { color:var(--muted); } .num { font-variant-numeric: tabular-nums; }
+main { display:grid; grid-template-columns:minmax(0,1.15fr) minmax(0,1fr); gap:12px; padding:0 16px 16px; max-width:1300px; margin:auto; }
+@media (max-width: 860px) { main { grid-template-columns:1fr; } }
+.panel { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:12px; }
+.controls { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:8px; }
+button, select, input[type=search] { font:inherit; color:var(--text); background:var(--panel); border:1px solid var(--line); border-radius:7px; padding:5px 10px; }
+button { cursor:pointer; } button.on { background:var(--text); color:var(--panel); border-color:var(--text); }
+input[type=range] { flex:1; min-width:140px; accent-color:var(--accent); }
+svg { width:100%; aspect-ratio:1; display:block; background:var(--bg); border-radius:8px; }
+.dot { cursor:pointer; } .dot.mission { fill:var(--accent); } .dot.free { fill:var(--free); } .dot.rejected { fill:none; stroke:var(--bad); stroke-width:.35; }
+.dot.sel { stroke:var(--text); stroke-width:.6; }
+.zone { fill:var(--accent); fill-opacity:.1; stroke:var(--accent); stroke-width:.25; stroke-dasharray:1 .8; }
+.place { fill:var(--muted); } .stagebox { fill:var(--stage); } .maplabel { font-size:2.4px; fill:var(--muted); }
+.legend { display:flex; flex-wrap:wrap; gap:4px 14px; margin-top:8px; font-size:12px; color:var(--muted); }
+.legend i { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:5px; vertical-align:-1px; }
+.stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(110px,1fr)); gap:8px; margin-bottom:12px; }
+.stat { border:1px solid var(--line); border-radius:8px; padding:8px 10px; } .stat b { display:block; font-size:20px; }
+.tabs { display:flex; gap:6px; margin-bottom:10px; flex-wrap:wrap; }
+.list { max-height:430px; overflow:auto; } .row { padding:6px 4px; border-bottom:1px solid var(--line); cursor:pointer; display:flex; gap:8px; }
+.row:hover { background:var(--bg); } .row .t { color:var(--muted); flex:none; width:44px; } .row .grow { flex:1; min-width:0; }
+.tag { font-size:11px; border-radius:4px; padding:1px 6px; border:1px solid currentColor; white-space:nowrap; }
+.tag.ok { color:var(--ok); } .tag.bad { color:var(--bad); } .tag.mission { color:var(--accent); } .tag.sim { color:var(--muted); }
+table { width:100%; border-collapse:collapse; } td, th { text-align:left; padding:5px 6px; border-bottom:1px solid var(--line); vertical-align:top; }
+th { color:var(--muted); font-weight:600; font-size:12px; } td.r, th.r { text-align:right; }
+dl { display:grid; grid-template-columns:120px 1fr; gap:4px 10px; margin:0; } dt { color:var(--muted); } dd { margin:0; overflow-wrap:anywhere; }
+.box { border:1px solid var(--line); border-radius:8px; padding:10px; margin-top:10px; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">Crowd simulation</h1>
+  <span class="muted">Simulated crowd. Filter verdicts and points are simulated too.</span>
+</header>
+<main>
+  <section class="panel">
+    <div class="controls">
+      <button id="runWith" class="on">With missions</button><button id="runWithout">Without missions</button>
+      <button id="play">Play</button>
+      <select id="speed" aria-label="Speed"><option value="60">1 min/s</option><option value="180" selected>3 min/s</option><option value="600">10 min/s</option></select>
+      <b id="clock" class="num"></b>
+    </div>
+    <div class="controls"><input id="time" type="range" aria-label="Time"></div>
+    <svg id="map" viewBox="0 0 100 100" role="img" aria-label="Festival map"></svg>
+    <div class="legend">
+      <span><i style="background:var(--accent)"></i>Filmed on a mission</span>
+      <span><i style="background:var(--free)"></i>Filmed freely</span>
+      <span><i style="border:1.5px solid var(--bad)"></i>Rejected upload</span>
+      <span><i style="border:1.5px dashed var(--accent);border-radius:50%"></i>Open mission</span>
+    </div>
+  </section>
+  <section class="panel">
+    <div class="stats" id="stats"></div>
+    <div class="tabs">
+      <button data-tab="feed" class="on">Feed</button><button data-tab="missions">Missions</button>
+      <button data-tab="videos">Find a video</button><button data-tab="board">Leaderboard</button><button data-tab="result">Result</button>
+    </div>
+    <div id="view"></div>
+  </section>
+</main>
+<script>
+const D = /*DATA*/null;
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const ms = iso => Date.parse(iso);
+const offset = (m => (m[1] + 1) * (m[2] * 60 + +m[3]))(D.festival.startsAt.match(/([+-])(\d\d):(\d\d)$/));
+const hm = t => new Date(t + offset * 60000).toISOString().slice(11, 16);
+const songs = {}, stages = Object.fromEntries(D.festival.stages.map(s => [s.id, s]));
+for (const p of D.performances) for (const s of p.setlist) songs[s.id] = { ...s, artist: p.artist };
+const T0 = Math.min(...D.performances.map(p => ms(p.startsAt))), T1 = Math.max(...D.performances.map(p => ms(p.endsAt)));
+
+for (const run of Object.values(D.runs)) {
+  run.missionById = Object.fromEntries(run.missions.map(m => [m.id, m]));
+  run.videos.forEach(v => { v.t = ms(v.capturedAt); });
+  run.videos.sort((a, b) => a.t - b.t);
+  run.events = [
+    ...run.videos.map(v => ({ t: v.t, video: v })),
+    ...run.decisions.filter(d => d.took).map(d => ({ t: ms(d.at), take: d })),
+  ].sort((a, b) => a.t - b.t);
+  run.decisionOf = {};  // userId + tick -> decision
+  for (const d of run.decisions) run.decisionOf[d.userId + '|' + Math.floor(ms(d.at) / 600000)] = d;
+}
+
+let run = D.runs.withMissions, now = T0, tab = 'feed', selected = null, playing = false, query = '';
+$('title').textContent = D.festival.name + ' — crowd simulation';
+$('time').min = T0; $('time').max = T1; $('time').step = 10000;
+
+function drawBase() {
+  const stage = D.festival.stages.map(s => `<rect class="stagebox" x="${s.x * 100 - 5}" y="${s.y * 100 - 1.6}" width="10" height="3.2" rx=".6"/>
+    <text class="maplabel" x="${s.x * 100}" y="${s.y * 100 - 2.6}" text-anchor="middle">${esc(s.name)}</text>`).join('');
+  const places = D.festival.places.map(p => `<rect class="place" x="${p.x * 100 - .9}" y="${p.y * 100 - .9}" width="1.8" height="1.8" rx=".3"/>
+    <text class="maplabel" x="${p.x * 100}" y="${p.y * 100 + 3.6}" text-anchor="middle">${esc(p.name)}</text>`).join('');
+  $('map').innerHTML = `${stage}${places}<g id="zones"></g><g id="dots"></g>`;
+  $('dots').innerHTML = run.videos.map((v, i) => `<circle class="dot ${v.status === 'rejected' ? 'rejected' : v.missionId ? 'mission' : 'free'}"
+    data-i="${i}" cx="${v.location.x * 100}" cy="${v.location.y * 100}" r=".7" display="none"/>`).join('');
+}
+
+function render() {
+  $('clock').textContent = hm(now); $('time').value = now;
+  const dots = $('dots').children;
+  run.videos.forEach((v, i) => {
+    const on = v.t <= now;
+    dots[i].setAttribute('display', on ? '' : 'none');
+    if (on) dots[i].setAttribute('opacity', v === selected ? 1 : now - v.t < 600000 ? .9 : .25);
+    dots[i].classList.toggle('sel', v === selected);
+    dots[i].setAttribute('r', v === selected ? 1.4 : .7);
+  });
+  const open = run.missions.filter(m => ms(m.startsAt) <= now && now < ms(m.endsAt));
+  $('zones').innerHTML = open.map(m => `<circle class="zone" cx="${m.x * 100}" cy="${m.y * 100}" r="${m.radius * 100}"><title>${esc(m.title)}</title></circle>`).join('');
+  const seen = run.videos.filter(v => v.t <= now), ok = seen.filter(v => v.status === 'accepted');
+  $('stats').innerHTML = [['Uploads', seen.length], ['Accepted', ok.length], ['Rejected', seen.length - ok.length],
+    ['On a mission', ok.filter(v => v.missionId).length], ['Open missions', open.length]]
+    .map(([k, n]) => `<div class="stat"><span class="muted">${k}</span><b class="num">${n}</b></div>`).join('');
+  ({ feed, missions, videos, board, result })[tab](seen, ok, open);
+}
+
+const tagFor = v => v.status === 'rejected' ? `<span class="tag bad">${esc(v.rejectReason)}</span>`
+  : v.missionId ? '<span class="tag mission">mission</span>' : '<span class="tag ok">accepted</span>';
+const videoRow = v => `<div class="row" data-video="${v.id}"><span class="t num">${hm(v.t)}</span>
+  <span class="grow">@${esc(v.username)} uploaded ${esc(v.id)}</span>${tagFor(v)}</div>`;
+
+function feed() {
+  const items = run.events.filter(e => e.t <= now).slice(-60).reverse();
+  $('view').innerHTML = `<h2>Latest activity</h2><div class="list">${items.map(e => e.video ? videoRow(e.video)
+    : `<div class="row"><span class="t num">${hm(e.t)}</span><span class="grow">@${esc(e.take.username)} took: ${esc(run.missionById[e.take.took].title)}</span>
+       <span class="tag mission">decision</span></div>`).join('') || '<p class="muted">Nothing yet. Press Play.</p>'}</div>`;
+}
+
+function missions(seen, ok, open) {
+  const takers = id => ok.filter(v => v.missionId === id).length;
+  $('view').innerHTML = run.missions.length ? `<h2>Open missions at ${hm(now)}</h2><div class="list"><table>
+    <tr><th>Mission</th><th>Until</th><th class="r">Videos</th></tr>
+    ${open.map(m => `<tr><td>${esc(m.title)}</td><td class="num">${hm(ms(m.endsAt))}</td><td class="r num">${takers(m.id)}</td></tr>`).join('')
+      || '<tr><td colspan="3" class="muted">No show is on, so there are no missions.</td></tr>'}</table></div>`
+    : '<p class="muted">This run has no missions: the crowd films from wherever it stands.</p>';
+}
+
+function videos() {
+  const q = query.trim().toLowerCase();
+  const hits = run.videos.filter(v => !q || v.id.toLowerCase().includes(q) || v.username.toLowerCase().includes(q));
+  $('view').innerHTML = `<input id="q" type="search" placeholder="Video id or username, e.g. v_sim_42 or ana" value="${esc(query)}" style="width:100%">
+    <p class="muted">${hits.length} of ${run.videos.length} videos in this run${hits.length > 40 ? ', showing the first 40' : ''}</p>
+    <div class="list" style="max-height:180px">${hits.slice(0, 40).map(videoRow).join('')}</div>${selected ? detail(selected) : ''}`;
+  const input = $('q');
+  input.oninput = () => { query = input.value; const at = input.selectionStart; videos(); $('q').focus(); $('q').setSelectionRange(at, at); };
+}
+
+function detail(v) {
+  const seg = v.segments[0], song = seg && songs[seg.songPlayId];
+  const d = run.decisionOf[v.userId + '|' + Math.floor(v.t / 600000)];
+  const offered = d ? d.offered.map(id => `<li>${id === d.took ? '<b>Took:</b> ' : ''}${esc(run.missionById[id].title)}</li>`).join('') : '';
+  const vla = v.sim.vla;
+  return `<div class="box"><h2>${esc(v.id)} ${tagFor(v)}</h2><dl>
+    <dt>User</dt><dd>@${esc(v.username)} <span class="muted">(${esc(v.userId)})</span></dd>
+    <dt>Filmed at</dt><dd class="num">${hm(v.t)} · ${v.durationS} s</dd>
+    <dt>Position</dt><dd class="num">x ${v.location.x}, y ${v.location.y} <span class="muted">(${v.location.source})</span></dd>
+    <dt>Synced to</dt><dd>${song ? `${esc(song.title)} — ${esc(song.artist)}, from second ${seg.songStartS} for ${seg.durationS} s` : '<span class="muted">Not synced (rejected)</span>'}</dd>
+    <dt>Mission</dt><dd>${v.missionId ? esc(run.missionById[v.missionId].title) : '<span class="muted">None, filmed freely</span>'}</dd>
+    <dt>Points</dt><dd class="num">${v.sim.points} <span class="tag sim">simulated</span></dd></dl>
+    <div class="box"><h2>Video filter (VLA) <span class="tag sim">simulated</span></h2>${vla ? `<dl>
+      <dt>Festival footage</dt><dd>${vla.festival ? 'Yes' : 'No'}</dd><dt>Confidence</dt><dd class="num">${Math.round(vla.confidence * 100)}%</dd>
+      <dt>Sees</dt><dd>${esc(vla.shot)}</dd></dl>` : '<span class="muted">Never ran: the file had no GPS or time, so it was rejected first.</span>'}</div>
+    ${d ? `<div class="box"><h2>Missions offered at ${hm(ms(d.at))}</h2><ul style="margin:0;padding-left:18px">${offered}</ul>
+      ${d.took ? '' : '<p class="muted" style="margin:6px 0 0">Took none of them.</p>'}</div>` : ''}</div>`;
+}
+
+function board(seen, ok) {
+  const by = {};
+  for (const v of ok) {
+    const u = by[v.userId] ??= { name: v.username, points: 0, videos: 0, missions: 0 };
+    u.points += v.sim.points; u.videos++; u.missions += !!v.missionId;
+  }
+  const top = Object.values(by).sort((a, b) => b.points - a.points || a.name.localeCompare(b.name)).slice(0, 20);
+  $('view').innerHTML = `<h2>Leaderboard at ${hm(now)} <span class="tag sim">simulated points</span></h2><div class="list"><table>
+    <tr><th>#</th><th>User</th><th class="r">Points</th><th class="r">Videos</th><th class="r">Missions</th></tr>
+    ${top.map((u, i) => `<tr class="row" data-user="${esc(u.name)}" style="display:table-row"><td class="num">${i + 1}</td><td>@${esc(u.name)}</td>
+      <td class="r num">${u.points}</td><td class="r num">${u.videos}</td><td class="r num">${u.missions}</td></tr>`).join('')
+      || '<tr><td colspan="5" class="muted">No accepted videos yet.</td></tr>'}</table></div>
+    <p class="muted">10 points per accepted video, plus 50 when it was filmed on a mission.</p>`;
+}
+
+function result() {
+  const a = D.runs.withoutMissions.coverage, b = D.runs.withMissions.coverage;
+  const rows = [['Uploads', 'videos'], ['Accepted videos', 'accepted'], ['Angles covered per song (of 5)', 'anglesPerSong'],
+    [`Songs with all 5 angles (of ${a.songs})`, 'songsWithAllAngles'], ['Videos from sponsor spots', 'sponsorVideos']];
+  $('view').innerHTML = `<h2>Whole night, both runs</h2><table><tr><th></th><th class="r">Without missions</th><th class="r">With missions</th></tr>
+    ${rows.map(([label, k]) => `<tr><td>${label}</td><td class="r num">${a[k]}</td><td class="r num"><b>${b[k]}</b></td></tr>`).join('')}</table>
+    <p class="muted">People on a mission always film, so part of the gain comes from more videos, not only better placement.</p>`;
+}
+
+function select(v) { selected = v; if (v.t > now) now = v.t; setTab('videos'); }
+function setTab(name) {
+  tab = name;
+  document.querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === name));
+  render();
+}
+function setRun(r) {
+  run = r; selected = null;
+  $('runWith').classList.toggle('on', r === D.runs.withMissions); $('runWithout').classList.toggle('on', r !== D.runs.withMissions);
+  drawBase(); render();
+}
+
+document.querySelectorAll('[data-tab]').forEach(b => { b.onclick = () => setTab(b.dataset.tab); });
+$('runWith').onclick = () => setRun(D.runs.withMissions);
+$('runWithout').onclick = () => setRun(D.runs.withoutMissions);
+$('time').oninput = e => { now = +e.target.value; render(); };
+$('play').onclick = () => { playing = !playing; if (playing && now >= T1) now = T0; $('play').textContent = playing ? 'Pause' : 'Play'; };
+$('map').onclick = e => { const i = e.target.dataset?.i; if (i !== undefined) select(run.videos[i]); };
+$('view').onclick = e => {
+  const row = e.target.closest('[data-video],[data-user]');
+  if (row?.dataset.video) select(run.videos.find(v => v.id === row.dataset.video));
+  else if (row?.dataset.user) { query = row.dataset.user; setTab('videos'); }
+};
+setInterval(() => {
+  if (!playing) return;
+  now = Math.min(T1, now + $('speed').value * 1000 / 5);
+  if (now >= T1) { playing = false; $('play').textContent = 'Play'; }
+  if (tab !== 'videos' || document.activeElement?.id !== 'q') render();
+}, 200);
+drawBase(); render();
+</script>
+</body>
+</html>
