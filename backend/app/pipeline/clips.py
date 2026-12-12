@@ -9,6 +9,9 @@ as possible, and cut between them where they overlap. Owner: BE1.
    clip follows the show in the order it happened.
 3. Where 2+ cameras cover, cut on the beat: a bar per shot, FAST_BEATS in the loudest moments, sweeping between
    neighbouring cameras (left -> center -> right and back). A lone camera just keeps rolling.
+4. Sometimes the sound cuts to the camera's own audio (live mix + crowd): only shots whose sound clearly matches
+   the song at that moment and isn't distorted, at most LIVE_SHARE of the clip, in the loudest moments,
+   level-matched and crossfaded.
 """
 import subprocess
 import sys
@@ -17,7 +20,7 @@ from pathlib import Path
 
 import numpy as np
 
-from app.pipeline.sync import FPS, HOP, load_audio
+from app.pipeline.sync import FPS, HOP, chroma, load_audio
 
 CLIP_S = 60.0  # target clip length
 LEAD_BEATS = 8  # start 2 bars before the impact
@@ -27,6 +30,12 @@ FAST_BEATS = 2  # shot length in the loudest moments
 FAST_LOUD = 0.8  # "loudest" = loudness at the cut >= this share of the window's max
 FALLBACK_CUT_S = 2.0  # when no beat is found
 MIN_SHOT_S = 0.5  # never cut to a camera that can't hold this long
+LIVE_MIN = 0.6  # clarity: chroma similarity of the camera's sound with the studio track (live phone audio peaks ~0.6-0.8)
+LIVE_MAX_CLIPPED = 0.002  # share of clipped samples above which the camera's sound counts as distorted
+LIVE_SHARE = 0.25  # at most this much of the clip uses live sound
+LIVE_BEATS = 8  # live sound comes in 2-bar pieces, judged piece by piece
+FADE_S = 0.08  # crossfade at each studio <-> live switch
+AR = 44100  # output audio rate
 TIME_TOL_S = 8.0  # phone clocks + capture start: segments of one pass agree on the song's real start within this
 W, H = 720, 1280  # portrait, like the phones that filmed it
 
@@ -167,15 +176,84 @@ def plan(segments_by_video, beats, loudness):
     return start, end, merged
 
 
+def pcm(path, ss, dur):
+    """Stereo float audio at AR."""
+    raw = subprocess.run(["ffmpeg", "-loglevel", "error", "-ss", f"{ss:.3f}", "-t", f"{dur:.3f}", "-i", str(path), "-vn",
+                          "-ac", "2", "-ar", str(AR), "-f", "f32le", "-"], capture_output=True).stdout
+    return np.frombuffer(raw, np.float32).reshape(-1, 2)
+
+
+def clarity(cam, song, vs, t, d):
+    """Chroma similarity of the camera's sound with the studio track over the shot."""
+    a, k, n = int(vs * FPS), int(t * FPS), int(d * FPS)
+    x, y = cam[a:a + n], song[k:k + n]
+    m = min(len(x), len(y))
+    ok = x[:m].any(1) & y[:m].any(1)
+    return float((x[:m][ok] * y[:m][ok]).sum(1).mean()) if ok.any() else 0.0
+
+
+def pick_live(cands, clip_s):
+    """cands: [(t, duration, clarity, clipped share, loudness, ...)] 2-bar pieces of shots. -> the pieces that use live
+    sound: clear and undistorted, loudest first, not overlapping, up to LIVE_SHARE of the clip."""
+    picked, total = [], 0.0
+    for c in sorted(cands, key=lambda c: -c[4]):
+        t, d, clear, clipped = c[:4]
+        if (clear >= LIVE_MIN and clipped <= LIVE_MAX_CLIPPED and total + d <= LIVE_SHARE * clip_s
+                and all(t + d <= p[0] or p[0] + p[1] <= t for p in picked)):
+            picked.append(c)
+            total += d
+    return sorted(picked)
+
+
+def mix(studio, lives, start):
+    """studio: stereo pcm of the clip window; lives: [(t, pcm)] camera sound placed at song time t.
+    Each live piece is level-matched to the studio under it and crossfaded in and out."""
+    out, f = studio.copy(), int(FADE_S * AR)
+    for t, live in lives:
+        a = int((t - start) * AR)
+        n = min(len(live), len(out) - a)
+        if n <= 2 * f:
+            continue
+        under = out[a:a + n]
+        gain = np.clip(np.sqrt((under ** 2).mean() / max((live[:n] ** 2).mean(), 1e-9)), 0.25, 8.0)
+        w = np.ones(n, np.float32)
+        w[:f], w[-f:] = np.linspace(0, 1, f), np.linspace(1, 0, f)
+        out[a:a + n] = under * (1 - w[:, None]) + np.clip(live[:n] * gain, -1, 1) * w[:, None]
+    return out
+
+
 def render_clip(song_play, segments_by_video, out_path):
     """song_play: SongPlay dict with "audioPath"; segments_by_video: {local_video_path: [segment, ...]}.
-    Writes the mp4 to out_path. Each shot is encoded on its own (memory stays flat),
-    then the shots are joined without re-encoding and the studio audio is laid over them."""
-    beats, loud = beats_and_loudness(load_audio(song_play["audioPath"]))
+    Writes the mp4 to out_path. Each shot is encoded on its own (memory stays flat), the shots are joined
+    without re-encoding, and the audio (studio track, sometimes the camera's live sound) is mixed in numpy."""
+    song_audio = load_audio(song_play["audioPath"])
+    beats, loud = beats_and_loudness(song_audio)
     p = plan(segments_by_video, beats, loud)
     if not p:
         raise ValueError("no synced segments")
     start, end, shots = p
+
+    # live-sound candidates: beat-aligned 2-bar pieces inside each shot
+    song_chroma, cam_chroma, cands = chroma(song_audio), {}, []
+    for path, vs, t0, d0 in shots:
+        if not path:
+            continue
+        if path not in cam_chroma:
+            cam_chroma[path] = chroma(load_audio(path))
+        grid = [b for b in beats if t0 <= b < t0 + d0] or [t0]
+        for k in range(0, len(grid), LIVE_BEATS):
+            t = grid[k]
+            d = min(grid[k + LIVE_BEATS] if k + LIVE_BEATS < len(grid) else t0 + d0, t0 + d0) - t
+            if d < 1.0:
+                continue
+            v = vs + (t - t0)
+            live = pcm(path, v, d)
+            clipped = float((np.abs(live) >= 0.98).mean()) if len(live) else 1.0
+            cands.append((t, d, clarity(cam_chroma[path], song_chroma, v, t, d), clipped,
+                          float(loud[min(int(t * FPS), len(loud) - 1)]), path, v))
+    live = pick_live(cands, end - start)
+    audio = mix(pcm(song_play["audioPath"], start, end - start), [(t, pcm(path, v, d)) for t, d, _, _, _, path, v in live], start)
+
     fit = f"scale={W}:{H}:force_original_aspect_ratio=decrease,pad={W}:{H}:(ow-iw)/2:(oh-ih)/2,fps=30,setsar=1"
     with tempfile.TemporaryDirectory() as tmp:
         files = []
@@ -186,10 +264,13 @@ def render_clip(song_play, segments_by_video, out_path):
                             "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p", str(f)], check=True)
             files.append(f)
         (Path(tmp) / "list.txt").write_text("".join(f"file '{f}'\n" for f in files))
+        wav = Path(tmp) / "audio.f32"
+        wav.write_bytes(audio.astype(np.float32).tobytes())
         subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", str(Path(tmp) / "list.txt"),
-                        "-ss", f"{start:.3f}", "-t", f"{end - start:.3f}", "-i", str(song_play["audioPath"]),
-                        "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a", "160k", "-shortest",
+                        "-f", "f32le", "-ar", str(AR), "-ac", "2", "-i", str(wav),
+                        "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest",
                         "-movflags", "+faststart", str(out_path)], check=True)
+    return {"live": [(round(t, 1), round(d, 1)) for t, d, *_ in live]}
 
 
 if __name__ == "__main__":  # self-check: python3 -m app.pipeline.clips (from backend/)
@@ -223,4 +304,14 @@ if __name__ == "__main__":  # self-check: python3 -m app.pipeline.clips (from ba
              "c": [{"songStartS": 45, "videoStartS": 0, "durationS": 15, "capturedAtS": 1105}],
              "d": [{"songStartS": 50, "videoStartS": 0, "durationS": 5}]}  # no time: kept
     assert sorted(same_pass(timed)) == ["a", "b", "d"], same_pass(timed)
+    # live sound: clear + undistorted only, loudest first, capped at LIVE_SHARE
+    cands = [(0, 2.0, 0.80, 0.0, 0.9), (2, 2.0, 0.50, 0.0, 1.0), (4, 2.0, 0.90, 0.05, 1.0), (6, 2.0, 0.70, 0.0, 0.5),
+             (8, 2.0, 0.75, 0.0, 0.7), (1, 2.0, 0.95, 0.0, 0.95)]
+    got = [c[0] for c in pick_live(cands, 16)]
+    assert got == [1, 8], got  # 2 unclear, 4 distorted, 0 overlaps the louder 1; 25% of 16 s = 4 s -> two pieces
+    studio = np.full((AR, 2), 0.5, np.float32)
+    out = mix(studio, [(0.25, np.full((AR // 2, 2), 0.1, np.float32))], 0.0)
+    mid = out[int(0.5 * AR)]
+    assert abs(mid[0] - 0.5) < 1e-3, mid  # live level-matched to the studio under it (0.1 * 5 = 0.5)
+    assert abs(out[int(0.25 * AR) + 1][0] - 0.5) < 0.02 and abs(out[0][0] - 0.5) < 1e-6  # crossfade starts from the studio, nothing outside touched
     print("clips self-check OK", round(s, 2), round(e, 2), len(shots), "shots", file=sys.stderr)
