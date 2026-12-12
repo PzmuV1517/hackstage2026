@@ -381,6 +381,7 @@ def claim_challenge(id: str, bg: BackgroundTasks, file: UploadFile | None = None
         with tempfile.NamedTemporaryFile(suffix=os.path.splitext(file.filename or "")[1] or ".mp4", delete=False) as tmp:
             shutil.copyfileobj(file.file, tmp)
         clip = tmp.name
+    clip = clip or tiktok.demo_clip(id)
     claim = one("UPDATE claims SET status = 'checking', reason = NULL WHERE id = %s RETURNING *", claim["id"])
     bg.add_task(tiktok.verify, claim["id"], clip)
     return challenge_out(c, claim)

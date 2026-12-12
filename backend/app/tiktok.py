@@ -119,6 +119,20 @@ def cover_matches(cover, clip):
     return bool(c and frames) and min(bin(c[0] ^ f).count("1") for f in frames) <= COVER_MATCH
 
 
+DEMO_DIR = Path(__file__).parent.parent / "data" / "demo"  # demo rig: data/demo/<challengeId>.<ext> stands in for the user's clip
+
+
+def demo_clip(challenge_id):
+    """A copy of the demo clip for this challenge (verify deletes the clip it gets), or None."""
+    src = next(DEMO_DIR.glob(challenge_id + ".*"), None)
+    if not src:
+        return None
+    fd, dst = tempfile.mkstemp(suffix=src.suffix)
+    os.close(fd)
+    Path(dst).write_bytes(src.read_bytes())
+    return dst
+
+
 def verify(claim_id, clip=None):
     """Background task after "I posted it": find the TikTok post, judge it, pay the points.
     clip: the video the user says they posted (TikTok never hands out the file, only the cover). It is judged

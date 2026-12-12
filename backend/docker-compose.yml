@@ -54,6 +54,7 @@ services:
       EXPO_PUBLIC_API_URL: ${PUBLIC_API_URL:-http://localhost:8000}
       EXPO_PUBLIC_VISION_URL: ${VISION_URL_PUBLIC:-http://localhost:8001}
       EXPO_PUBLIC_DEMO_TIME: ${DEMO_TIME:-2026-07-11T00:30:00+03:00}
+      EXPO_PUBLIC_DEMO_CLIP_CHALLENGES: ${DEMO_CLIP_CHALLENGES-trenta}  # demo rig: these use backend/data/demo/<id>.* instead of the picker
     volumes:
       - ../frontend:/repo/frontend
       - ../contract:/repo/contract:ro

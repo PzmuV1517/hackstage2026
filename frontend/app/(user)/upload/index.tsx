@@ -13,6 +13,8 @@ import { pickVideo } from '../../../src/player/pickVideo';
 import { Screen } from '../../../src/player/Screen';
 import { color, fonts, radius, space, ui } from '../../../src/theme';
 
+// Demo rig: challenges whose clip is preloaded on the server (backend/data/demo), so "I posted it" skips the picker.
+const demoClip = (process.env.EXPO_PUBLIC_DEMO_CLIP_CHALLENGES ?? '').split(',').filter(Boolean);
 const message = (e: unknown) => e instanceof Error ? e.message : 'Something went wrong. Please try again.';
 
 function open(url: string) {
@@ -75,6 +77,7 @@ function Card({ item, tiktok, update }: { item: Challenge; tiktok: boolean; upda
         <View style={[ui.row, { flexWrap: 'wrap' }]}>
           <Pill secondary label="Open TikTok" icon={Music2} onPress={() => open('https://www.tiktok.com/upload')} />
           <Pill label="I posted it" icon={Send} disabled={busy || !tiktok} onPress={async () => {
+            if (demoClip.includes(item.id)) return run(() => claimChallenge(item.id)); // demo rig: the server has the clip
             const clip = await pickVideo().catch(() => null);
             if (clip) run(() => claimChallenge(item.id, clip.file));
           }} />
