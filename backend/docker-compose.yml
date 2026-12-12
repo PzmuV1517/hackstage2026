@@ -32,6 +32,16 @@ services:
       db: { condition: service_healthy }
       seaweedfs: { condition: service_started }
 
+  # Vision classifier service (vision/api.py): samples frames and asks the VLM. The VLM itself runs elsewhere (VLLM_URL).
+  vision:
+    build: .
+    command: python3 /vision/api.py
+    ports: ["8001:8001"]
+    environment:
+      VLLM_URL: ${VLLM_URL:-http://localhost:8000/v1}
+      VLLM_MODEL: ${VLLM_MODEL:-qwen3-vl-4b}
+    volumes: [../vision:/vision]
+
   # The Expo web app against this API (real accounts, uploads and media; no mocks). Open http://localhost:8081
   web:
     image: node:22-slim
