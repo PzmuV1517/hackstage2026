@@ -1,14 +1,15 @@
-"""Clip rendering: play the song from just before its most impactful moment, cover it with as many cameras
-as possible, and cut between them where they overlap. Owner: BE1.
+"""Clip rendering: build up to the moment the crowd loses it, hit it hard, and cut through every angle. Owner: BE1.
 
-1. Beats + loudness come from the studio track. The impact = the biggest jump in loudness (a drop / chorus hit);
-   the clip starts LEAD_BEATS before it, on a beat, and the song then plays continuously for CLIP_S.
+1. Beats + loudness come from the studio track. The drop = the beat with the most hype: the song's loudness jump
+   plus the crowd's reaction right after it (hype_curve: phones louder than the song, picture moving and flashing),
+   plus how many angles filmed the seconds after it. The clip starts LEAD_BEATS before it and ends on a beat.
 2. Only confirmed synced segments are used, so what you see is what was playing at that moment. The window
    prefers moments the cameras cover; a moment nobody filmed is black (rare).
    With recording times, only segments from one real pass through the song are used (see same_pass), so the
    clip follows the show in the order it happened.
-3. Where 2+ cameras cover, cut on the beat: a bar per shot, FAST_BEATS in the loudest moments, sweeping between
-   neighbouring cameras (left -> center -> right and back). A lone camera just keeps rolling.
+3. The edit: the build-up holds one camera (BUILD_BEATS per shot); a hard cut lands exactly on the drop with a
+   white flash and a zoom punch; then DROP_BEATS of FAST_BEATS cuts sweeping through every angle (left -> center
+   -> right and back), each with a small punch; after that a bar per shot (FAST_BEATS in the loudest moments).
 4. The sound is only the cameras' own audio: whichever phone is on screen, level-matched, crossfaded at the cuts.
 """
 import json
@@ -22,7 +23,14 @@ import numpy as np
 from app.pipeline.sync import FPS, HOP, load_audio
 
 CLIP_S = 60.0  # target clip length
-LEAD_BEATS = 8  # start 2 bars before the impact
+LEAD_BEATS = 16  # build-up: start 4 bars before the drop
+BUILD_BEATS = 8  # build-up shots: 2 bars, one long hold
+DROP_BEATS = 16  # after the drop: 4 bars of FAST_BEATS cuts
+CROWD_AFTER_S = 4.0  # the crowd's reaction is measured over this long after a candidate drop
+ANGLES_AFTER_S, MAX_ANGLES = 8.0, 4  # ...and the angles available for the fast cuts after it (more is better, up to 4)
+PUNCH, SMALL_PUNCH, PUNCH_S, FLASH_S = 0.15, 0.06, 0.35, 0.25  # zoom-in that settles, white flash on the drop
+FADE_OUT_S = 2.0  # picture to black and sound to silence together at the end
+MOTION_FPS = 10  # frames per second sampled for picture motion
 RISE_BEFORE_S, RISE_AFTER_S = 4.0, 2.0  # impact = loudness after minus loudness before
 BAR_BEATS = 4  # normal shot: one bar (~1.9 s at 129 BPM)
 FAST_BEATS = 2  # shot length in the loudest moments
@@ -62,6 +70,44 @@ def beats_and_loudness(audio):
     return beats, loud
 
 
+def rank(x):
+    """Each value's percentile within x, 0..1: compares a camera with itself, whatever its level or exposure."""
+    return np.argsort(np.argsort(x)) / max(len(x) - 1, 1) if len(x) else x
+
+
+def hype_curve(segments_by_video, loudness):
+    """The crowd's reaction per sync frame of the song, 0..1, averaged over the cameras filming each moment:
+    the phone louder than the song at that point (screaming, singing along) plus the picture moving and
+    flashing (jumping, hands up, pyro, strobes)."""
+    n = len(loudness)
+    total, count, studio = np.zeros(n), np.zeros(n), rank(loudness)
+    for path, ss in segments_by_video.items():
+        audio = load_audio(path)
+        m = len(audio) // HOP
+        if not m:
+            continue
+        phone = rank(np.sqrt((audio[:m * HOP].reshape(m, HOP) ** 2).mean(axis=1)))
+        raw = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(path), "-an", "-vf", f"fps={MOTION_FPS},scale=36:64,format=gray",
+                              "-f", "rawvideo", "-"], capture_output=True).stdout
+        px = np.frombuffer(raw, np.uint8).reshape(-1, 36 * 64).astype(float)
+        if len(px) > 1:
+            moving = np.abs(np.diff(px, axis=0)).mean(axis=1) + np.maximum(np.diff(px.mean(axis=1)), 0)  # motion + flashes
+            motion = rank(np.interp(np.arange(m) / FPS, np.arange(1, len(px)) / MOTION_FPS, moving))
+        else:
+            motion = np.zeros(m)
+        for s in ss:
+            a, b = int(s["songStartS"] * FPS), min(n, int((s["songStartS"] + s["durationS"]) * FPS))
+            v = np.arange(a, b) - int(round((s["songStartS"] - s["videoStartS"]) * FPS))  # song frame -> video frame
+            ok = (v >= 0) & (v < m)
+            f, v = np.arange(a, b)[ok], v[ok]
+            total[f] += 0.5 * np.maximum(phone[v] - studio[f], 0) + 0.5 * motion[v]
+            count[f] += 1
+    crowd = total / np.maximum(count, 1)
+    k = max(1, int(FPS))
+    crowd = np.convolve(crowd, np.ones(k) / k, "same") if n else crowd
+    return crowd / (crowd.max() or 1)
+
+
 def same_pass(segments_by_video):
     """Keep the segments of one real pass through the song. Each segment with a recording time implies when the song
     really started (recording time + video position - song position); the biggest group that agrees within
@@ -77,8 +123,9 @@ def same_pass(segments_by_video):
     return {p: ss for p, ss in kept.items() if ss}
 
 
-def plan(segments_by_video, beats, loudness):
-    """-> (start, end, [(path or None for black, video_start, song_start, duration), ...]) or None."""
+def plan(segments_by_video, beats, loudness, crowd=None):
+    """crowd: hype_curve(...) or None. -> (start, end, [(path or None for black, video_start, song_start, duration), ...],
+    drop, drop_end) or None."""
     segments_by_video = same_pass(segments_by_video)
     if not segments_by_video:
         return None
@@ -95,8 +142,11 @@ def plan(segments_by_video, beats, loudness):
         for a, b, _ in c["conf"]:
             conf_n[frames(a, b)] += 1
     any_cov = (conf_n > 0).astype(float)
+    crowd = np.zeros(n) if crowd is None else crowd
+    filmed = np.nonzero(any_cov)[0]
+    last_filmed = (filmed[-1] + 1) / FPS if len(filmed) else song_s  # no point running on after the last camera stops
 
-    # 1. impact moment and window
+    # 1. the drop and the window
     k = max(1, int(FPS))
     smooth = np.convolve(loudness, np.ones(k) / k, "same") if n else loudness
     smooth = smooth / (smooth.max() or 1)
@@ -106,32 +156,39 @@ def plan(segments_by_video, beats, loudness):
         if i < LEAD_BEATS and len(beats) > LEAD_BEATS:
             continue
         start = grid[i - LEAD_BEATS] if len(beats) > LEAD_BEATS else max(0.0, t - LEAD_BEATS * 0.5)
-        end = min(song_s, start + CLIP_S)
+        end = min(song_s, last_filmed, start + CLIP_S)
         f = int(t * FPS)
         before, after = smooth[max(0, f - int(RISE_BEFORE_S * FPS)):f], smooth[f:f + int(RISE_AFTER_S * FPS)]
         if end - start < 1 or not len(before) or not len(after):
             continue
         rise = after.mean() - before.mean()
-        g = frames(start, end)
-        score = max(rise, 0) * any_cov[g].mean() ** 2 + 0.01 * any_cov[g].mean() + 0.05 * (conf_n[g] >= 2).mean()
+        g, react, fast = frames(start, end), frames(t, t + CROWD_AFTER_S), frames(t, t + ANGLES_AFTER_S)
+        avg = lambda x: float(x.mean()) if len(x) else 0.0
+        hype = max(rise, 0) + 0.5 * avg(crowd[react]) + 0.1 * avg(np.minimum(conf_n[fast], MAX_ANGLES))  # more angles to cut through
+        score = hype * any_cov[g].mean() ** 2 + 0.01 * any_cov[g].mean() + 0.05 * (conf_n[g] >= 2).mean()
         if not best or score > best[0]:
-            best = (score, start, end)
+            best = (score, start, end, i, t)
     if not best:
         return None
-    _, start, end = best
+    _, start, end, j, drop = best
+    if len(beats) > LEAD_BEATS:  # end on a beat, so the clip loops cleanly
+        end = max([b for b in beats if drop < b <= end] or [end])
 
     # 2. cut points on the beat
     win = smooth[frames(start, end)]
     peak = win.max() if len(win) else 1
-    inside = [b for b in beats if start < b < end]
-    cuts, i = [], 0
-    while i < len(inside):
-        i += FAST_BEATS if smooth[min(int(inside[i] * FPS), n - 1)] >= FAST_LOUD * peak else BAR_BEATS
-        if i - 1 < len(inside):
-            cuts.append(inside[i - 1])
-    if not beats:
-        cuts = list(np.arange(start + FALLBACK_CUT_S, end, FALLBACK_CUT_S))
-    edges = [start] + [c for c in cuts if c - start > 0.3 and end - c > 0.3] + [end]
+    drop_end = end
+    if len(beats) > LEAD_BEATS:
+        cuts = [beats[j - k] for k in range(BUILD_BEATS, LEAD_BEATS, BUILD_BEATS)] + [drop]  # held build-up, cut on the drop
+        drop_end = beats[min(j + DROP_BEATS, len(beats) - 1)]
+        i = j
+        while i < len(beats) and beats[i] < end:
+            i += FAST_BEATS if i < j + DROP_BEATS or smooth[min(int(beats[i] * FPS), n - 1)] >= FAST_LOUD * peak else BAR_BEATS
+            if i < len(beats) and beats[i] < end:
+                cuts.append(beats[i])
+    else:
+        cuts = [drop] + list(np.arange(start + FALLBACK_CUT_S, end, FALLBACK_CUT_S))
+    edges = [start] + sorted(c for c in cuts if c - start > 0.3 and end - c > FADE_OUT_S) + [end]  # no cut inside the fade-out
 
     # 3. who covers each slot, sweeping between neighbours
     def options(t):
@@ -150,7 +207,9 @@ def plan(segments_by_video, beats, loudness):
         opts = [o for o in opts if o[1] - t >= min(MIN_SHOT_S, nxt - t)] or opts  # no flash shots
         others = [o for o in opts if o[0] != last] or opts
         x = lambda p: cams[p]["x"]
-        if last is None or last not in cams:
+        if t < drop - 0.01:  # build-up: the camera that can hold the longest
+            pick = max(others, key=lambda o: o[1])
+        elif last is None or last not in cams:
             pick = min(others, key=lambda o: (x(o[0]) * direction, -o[1]))
         else:
             ahead = [o for o in others if (x(o[0]) - x(last)) * direction > 0]
@@ -169,7 +228,7 @@ def plan(segments_by_video, beats, loudness):
             m = merged.pop()
             s = (m[0], m[1], m[2], m[3] + s[3])
         merged.append(s)
-    return start, end, merged
+    return start, end, merged, drop, drop_end
 
 
 def pcm(path, ss, dur):
@@ -296,21 +355,31 @@ def render_clip(song_play, segments_by_video, out_path, *, credits=None):
     to find the beats and the clip window."""
     song_audio = load_audio(song_play["audioPath"])
     beats, loud = beats_and_loudness(song_audio)
-    p = plan(segments_by_video, beats, loud)
+    p = plan(segments_by_video, beats, loud, hype_curve(same_pass(segments_by_video), loud))
     if not p:
         raise ValueError("no synced segments")
-    start, end, shots = p
+    start, end, shots, drop, drop_end = p
     sources = dict.fromkeys(path for path, *_ in shots if path)
     attribution = ["-metadata", "artist=" + ", ".join(dict.fromkeys(credits[path] for path in sources))] if credits else []
 
     audio = phone_track(shots, start, end)
+    k = min(len(audio), int(FADE_OUT_S * AR))
+    audio[len(audio) - k:] *= np.linspace(1, 0, k, dtype=np.float32)[:, None] ** 2  # sound fades out with the picture
     fit = f"scale={W}:{H}:force_original_aspect_ratio=decrease,pad={W}:{H}:(ow-iw)/2:(oh-ih)/2,fps=30,setsar=1"
     with tempfile.TemporaryDirectory() as tmp:
         files = []
-        for i, (path, vs, _, d) in enumerate(shots):
+        for i, (path, vs, t, d) in enumerate(shots):
             f = Path(tmp) / f"{i:04d}.mp4"
             src = ["-ss", f"{vs:.3f}", "-t", f"{d:.3f}", "-i", str(path)] if path else ["-f", "lavfi", "-t", f"{d:.3f}", "-i", f"color=black:s={W}x{H}:r=30"]
-            subprocess.run(["ffmpeg", "-y", "-loglevel", "error", *src, "-an", "-vf", fit,
+            vf = fit
+            if path and drop - 0.02 <= t < drop_end - 0.02:  # zoom punch that settles; the drop itself also flashes white
+                z = PUNCH if abs(t - drop) < 0.02 else SMALL_PUNCH
+                vf += f",scale=w=trunc(iw*(1+{z}*max(0\\,1-t/{PUNCH_S}))/2)*2:h=-2:eval=frame,crop={W}:{H}"
+                if abs(t - drop) < 0.02:
+                    vf += f",fade=t=in:st=0:d={FLASH_S}:color=white"
+            if i == len(shots) - 1:  # plan() never cuts inside the fade, so it fits in the last shot
+                vf += f",fade=t=out:st={max(d - FADE_OUT_S, 0):.3f}:d={min(FADE_OUT_S, d):.3f}"
+            subprocess.run(["ffmpeg", "-y", "-loglevel", "error", *src, "-an", "-vf", vf,
                             "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p", str(f)], check=True)
             files.append(f)
         (Path(tmp) / "list.txt").write_text("".join(f"file '{f}'\n" for f in files))
@@ -320,7 +389,7 @@ def render_clip(song_play, segments_by_video, out_path, *, credits=None):
                         "-f", "f32le", "-ar", str(AR), "-ac", "2", "-i", str(wav),
                         "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest",
                         *attribution, "-movflags", "+faststart", str(out_path)], check=True)
-    return {"sourceCount": len(sources)}
+    return {"sourceCount": len(sources), "dropS": drop}
 
 
 if __name__ == "__main__":  # self-check: python3 -m app.pipeline.clips (from backend/)
@@ -338,9 +407,18 @@ if __name__ == "__main__":  # self-check: python3 -m app.pipeline.clips (from ba
     segs = {"a": [{"songStartS": 20, "videoStartS": 0, "durationS": 20, "x": 0.1, "y": 0.5, "videoDurationS": 20}],
             "b": [{"songStartS": 28, "videoStartS": 3, "durationS": 12, "x": 0.5, "y": 0.5, "videoDurationS": 50}],
             "c": [{"songStartS": 45, "videoStartS": 0, "durationS": 15, "x": 0.9, "y": 0.5, "videoDurationS": 15}]}
-    s, e, shots = plan(segs, beats, loud)
-    assert abs(s - 26) < 1e-6 and abs(e - 60) < 0.1, (s, e)  # 2 bars (8 beats) before the drop at 30 s, to the end
-    assert abs(sum(d for *_, d in shots) - (e - s)) < 1e-6, shots  # the whole window is filled
+    s, e, shots, drop, drop_end = plan(segs, beats, loud)
+    assert abs(drop - 30) < 1e-6 and abs(s - 22) < 1e-6 and abs(e - 59.5) < 0.1, (drop, s, e)  # 4 bars before the drop; ends on a beat
+    assert any(abs(t - 30) < 1e-6 for _, _, t, _ in shots), shots  # a hard cut exactly on the drop
+    assert shots[-1][3] >= FADE_OUT_S - 1e-6, shots  # the fade-out fits in the last shot
+    assert [round(d, 2) for _, _, t, d in shots if 30 <= t < drop_end][:3] == [1.0, 1.0, 1.0], shots  # then 2-beat cuts
+    # two equal loudness jumps (15 s and 30 s): the one the crowd reacts to is the drop
+    f = np.arange(int(60 * FPS))
+    steps = np.where(f < 15 * FPS, 0.2, np.where(f < 30 * FPS, 0.5, 0.8))
+    both = {"a": [{"songStartS": 0, "videoStartS": 0, "durationS": 60}], "b": [{"songStartS": 0, "videoStartS": 0, "durationS": 60}]}
+    for at in (15, 30):
+        roar = ((f >= at * FPS) & (f < (at + 4) * FPS)).astype(float)
+        assert abs(plan(both, beats, steps, roar)[3] - at) < 1e-6, (at, plan(both, beats, steps, roar)[3])
     offs = {"a": 20, "b": 25, "c": 45}
     assert all(p is None or abs(vs - (t - offs[p])) < 1e-6 for p, vs, t, _ in shots), shots  # video time = song time - offset
     assert all(x[0] != y[0] for x, y in zip(shots, shots[1:])), shots  # merged: no cut to the same camera
