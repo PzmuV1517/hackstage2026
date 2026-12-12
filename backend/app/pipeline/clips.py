@@ -9,7 +9,7 @@
    clip follows the show in the order it happened.
 3. The edit: the build-up holds one camera (BUILD_BEATS per shot); a hard cut lands exactly on the drop with a
    white flash and a zoom punch; then DROP_BEATS of FAST_BEATS cuts sweeping through every angle (left -> center
-   -> right), each with a small punch; after that a bar per shot (FAST_BEATS in the loudest moments).
+   -> right), the first DROP_BEATS with a small zoom punch each, and the FAST_BEATS cuts keep going to the end.
    Every cut goes to the camera that has been off screen the longest, so all angles get used, not two in turn.
 4. The sound is only the cameras' own audio: whichever phone is on screen, level-matched, crossfaded at the cuts.
 """
@@ -23,7 +23,7 @@ import numpy as np
 
 from app.pipeline.sync import FPS, HOP, load_audio
 
-CLIP_S = 30.0  # target clip length: TikTok/Reels length, and short enough that the angles stay rich
+CLIP_S = 60.0  # target clip length
 LEAD_BEATS = 16  # build-up: start 4 bars before the drop
 BUILD_BEATS = 8  # build-up shots: 2 bars, one long hold
 DROP_BEATS = 16  # after the drop: 4 bars of FAST_BEATS cuts
@@ -33,9 +33,7 @@ PUNCH, SMALL_PUNCH, PUNCH_S, FLASH_S = 0.15, 0.06, 0.35, 0.25  # zoom-in that se
 FADE_OUT_S = 2.0  # picture to black and sound to silence together at the end
 MOTION_FPS = 10  # frames per second sampled for picture motion
 RISE_BEFORE_S, RISE_AFTER_S = 4.0, 2.0  # impact = loudness after minus loudness before
-BAR_BEATS = 4  # normal shot: one bar (~1.9 s at 129 BPM)
 FAST_BEATS = 2  # shot length in the loudest moments
-FAST_LOUD = 0.8  # "loudest" = loudness at the cut >= this share of the window's max
 FALLBACK_CUT_S = 2.0  # when no beat is found
 MIN_SHOT_S = 0.5  # never cut to a camera that can't hold this long
 AR = 44100  # output audio rate
@@ -177,15 +175,13 @@ def plan(segments_by_video, beats, loudness, crowd=None):
         end = max([b for b in beats if drop < b <= end] or [end])
 
     # 2. cut points on the beat
-    win = smooth[frames(start, end)]
-    peak = win.max() if len(win) else 1
     drop_end = end
     if len(beats) > LEAD_BEATS:
         cuts = [beats[j - k] for k in range(BUILD_BEATS, LEAD_BEATS, BUILD_BEATS)] + [drop]  # held build-up, cut on the drop
         drop_end = beats[min(j + DROP_BEATS, len(beats) - 1)]
         i = j
         while i < len(beats) and beats[i] < end:
-            i += FAST_BEATS if i < j + DROP_BEATS or smooth[min(int(beats[i] * FPS), n - 1)] >= FAST_LOUD * peak else BAR_BEATS
+            i += FAST_BEATS  # from the drop on, every 2 beats to the end
             if i < len(beats) and beats[i] < end:
                 cuts.append(beats[i])
     else:
@@ -404,10 +400,10 @@ if __name__ == "__main__":  # self-check: python3 -m app.pipeline.clips (from ba
             "b": [{"songStartS": 28, "videoStartS": 3, "durationS": 12, "x": 0.5, "y": 0.5, "videoDurationS": 50}],
             "c": [{"songStartS": 45, "videoStartS": 0, "durationS": 15, "x": 0.9, "y": 0.5, "videoDurationS": 15}]}
     s, e, shots, drop, drop_end = plan(segs, beats, loud)
-    assert abs(drop - 30) < 1e-6 and abs(s - 22) < 1e-6 and abs(e - (s + CLIP_S)) < 1e-6, (drop, s, e)  # 4 bars before the drop; ends on a beat
+    assert abs(drop - 30) < 1e-6 and abs(s - 22) < 1e-6 and abs(e - max(b for b in beats if b <= min(60, s + CLIP_S))) < 1e-6, (drop, s, e)  # 4 bars before the drop; ends on a beat
     assert any(abs(t - 30) < 1e-6 for _, _, t, _ in shots), shots  # a hard cut exactly on the drop
     assert shots[-1][3] >= FADE_OUT_S - 1e-6, shots  # the fade-out fits in the last shot
-    assert [round(d, 2) for _, _, t, d in shots if 30 <= t < drop_end][:3] == [1.0, 1.0, 1.0], shots  # then 2-beat cuts
+    assert all(abs(d - 1.0) < 1e-6 for p, _, t, d in shots[:-1] if p and t >= 30), shots  # then 2-beat cuts to the end
     # two equal loudness jumps (15 s and 30 s): the one the crowd reacts to is the drop
     f = np.arange(int(60 * FPS))
     steps = np.where(f < 15 * FPS, 0.2, np.where(f < 30 * FPS, 0.5, 0.8))
