@@ -1,3 +1,4 @@
+import type { Mission } from '../../../../contract/types';
 import type { Pin } from '../CoordinateAdapter';
 import { W, type Point } from '../MapGeometry';
 import { pointAt, progressOn, shortestPath, snap, type Route } from './Pathfinding';
@@ -9,10 +10,16 @@ export const simulationSpeed = 15;
 // Scenario assumption for the demo only. Never apply this to actual GPS fixes.
 export const demoMetresPerUnit = 600 / W;
 
-export function status(pin: MissionPin, at: string) {
-  const { completed, startsAt, endsAt } = pin.mission;
+export function missionStatus({ completed, startsAt, endsAt }: Mission, at: string) {
   if (completed) return 'Completed';
   return Date.parse(startsAt) <= Date.parse(at) && Date.parse(at) < Date.parse(endsAt) ? 'Available' : 'Outside window';
+}
+
+export const status = (pin: MissionPin, at: string) => missionStatus(pin.mission, at);
+
+export function walkingEstimate(units: number, metresPerUnit: number) {
+  const left = Math.max(0, units) * metresPerUnit;
+  return { left, metres: Math.ceil(left), minutes: Math.ceil(left / walkingSpeed / 60) };
 }
 
 export function approach(pin: MissionPin) {
