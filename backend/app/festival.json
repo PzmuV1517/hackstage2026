@@ -1,28 +1,81 @@
 {
   "festival": {
     "name": "Beach, Please! 2025",
-    "startsAt": "2025-07-09T16:00:00+03:00",
-    "endsAt": "2025-07-14T06:00:00+03:00",
-    "bounds": { "north": 43.9540, "south": 43.9470, "east": 28.6420, "west": 28.6320 },
+    "startsAt": "2025-07-09T12:00:00+03:00",
+    "endsAt": "2025-07-14T08:00:00+03:00",
+    "bounds": {
+      "north": 43.954,
+      "south": 43.947,
+      "east": 28.642,
+      "west": 28.632
+    },
     "stages": [
-      { "id": "st_main", "name": "Main Stage", "x": 0.5, "y": 0.15 },
-      { "id": "st_2", "name": "Second Stage", "x": 0.85, "y": 0.6 }
+      {
+        "id": "st_main",
+        "name": "Main Stage",
+        "x": 0.5,
+        "y": 0.15
+      },
+      {
+        "id": "st_2",
+        "name": "Second Stage",
+        "x": 0.85,
+        "y": 0.6
+      }
     ],
     "places": [
-      { "id": "pl_coke", "name": "Coca-Cola stand", "kind": "sponsor", "x": 0.2, "y": 0.55 },
-      { "id": "pl_food", "name": "Food court", "kind": "food", "x": 0.35, "y": 0.8 },
-      { "id": "pl_vip", "name": "VIP deck", "kind": "vip", "x": 0.75, "y": 0.25 },
-      { "id": "pl_gate", "name": "Main entrance", "kind": "entrance", "x": 0.5, "y": 0.95 }
+      {
+        "id": "pl_coke",
+        "name": "Coca-Cola stand",
+        "kind": "sponsor",
+        "x": 0.2,
+        "y": 0.55
+      },
+      {
+        "id": "pl_food",
+        "name": "Food court",
+        "kind": "food",
+        "x": 0.35,
+        "y": 0.8
+      },
+      {
+        "id": "pl_vip",
+        "name": "VIP deck",
+        "kind": "vip",
+        "x": 0.75,
+        "y": 0.25
+      },
+      {
+        "id": "pl_gate",
+        "name": "Main entrance",
+        "kind": "entrance",
+        "x": 0.5,
+        "y": 0.95
+      }
     ]
   },
   "performances": [
     {
-      "id": "pf_1", "stageId": "st_main", "artist": "Headliner A",
-      "startsAt": "2025-07-10T22:00:00+03:00", "endsAt": "2025-07-10T23:30:00+03:00",
+      "id": "pf_1",
+      "stageId": "st_main",
+      "artist": "Headliner A",
+      "startsAt": "2025-07-10T22:00:00+03:00",
+      "endsAt": "2025-07-10T23:30:00+03:00",
       "setlist": [
-        { "id": "sp_1", "title": "Song One", "startsAt": "2025-07-10T22:05:00+03:00", "durationS": 212 },
-        { "id": "sp_2", "title": "Song Two", "startsAt": "2025-07-10T22:09:30+03:00", "durationS": 185 }
+        {
+          "id": "sp_1",
+          "title": "Song One",
+          "startsAt": "2025-07-10T22:05:00+03:00",
+          "durationS": 212
+        },
+        {
+          "id": "sp_2",
+          "title": "Song Two",
+          "startsAt": "2025-07-10T22:09:30+03:00",
+          "durationS": 185
+        }
       ]
     }
-  ]
+  ],
+  "_todo": "Bounds/stage positions are approximate (Costinesti beach). Setlist is a placeholder until we know which performance the demo footage covers."
 }
