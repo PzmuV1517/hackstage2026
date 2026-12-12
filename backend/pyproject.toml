@@ -10,4 +10,5 @@ dependencies = [
     "boto3",
     "alembic",
     "opencv-python-headless",
+    "numpy",
 ]
