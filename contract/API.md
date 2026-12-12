@@ -42,6 +42,7 @@ Changes go through a PR that touches only `contract/` and is approved by 1 FE + 
 | GET | `/api/activity` | `?from=<ISO>&to=<ISO>&bucketS=60` | `{ items: ActivityBucket[] }` (timeline histogram + dashboard chart) | `activity.json` |
 | POST | `/api/videos` | multipart: `file` (original video), optional `missionId`; session required | `Video` with `status: "processing"` (202) | `video-processing.json` |
 | GET | `/api/videos/{id}` | – | `Video`. Poll every 3 s while `processing` | `video-accepted.json`, `video-rejected.json` |
+| GET | `/api/replay` | – | `{ items: ReplayMoment[] }`: accepted uploads grouped into moments (same song = one multicam moment; otherwise same stage within 10 minutes), newest first | `replay.json` |
 | GET | `/api/song-plays/{id}/multicam` | – | `Multicam` | `multicam.json` |
 | GET | `/api/missions` | `?userId=<id>` | `{ items: Mission[] }` | `missions.json` |
 | POST | `/api/clips` | `{ songPlayId: string, edit?: ClipEdit }`, session required | `Clip` with `status: "rendering"` (202) | `clip-rendering.json` |
@@ -86,7 +87,7 @@ POST /api/videos ──► processing ──► accepted
 | `outside_festival` | GPS/time is outside the festival area or dates |
 | `not_festival` | The filter thinks it's not festival footage |
 | `unusable` | Festival footage, but too dark, blurry or blocked to use |
-| `no_song_match` | Couldn't sync it to any song in the setlist |
+| `no_song_match` | No longer used: videos without a song match are accepted (no segments: map and Replay, no multicam) |
 | `duplicate` | Already uploaded |
 | `moderated` | Rejected by an organizer |
 | `processing_failed` | Something crashed on our side. The user can try uploading again |

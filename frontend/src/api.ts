@@ -1,5 +1,5 @@
 import type {
-  Challenge, ChallengeList, Redemption, Reward, RewardOffer, RewardStore, Voucher,
+  Challenge, ChallengeList, ReplayMoment, Redemption, Reward, RewardOffer, RewardStore, Voucher,
   Acceptance, ActivityBucket, Clip, ClipEdit, Dashboard, Festival, ISODate, LibraryClip, LibraryVideo, MapSnapshot, Mission, RightsRequest,
   Multicam, Performance, Profile, Session, SignIn, SignUp, User, Video, VideoStatus, VisionSettings,
 } from '../../contract/types';
@@ -19,6 +19,7 @@ import processing from '../../contract/mocks/video-processing.json';
 import accepted from '../../contract/mocks/video-accepted.json';
 import rejected from '../../contract/mocks/video-rejected.json';
 import multicam from '../../contract/mocks/multicam.json';
+import replayMoments from '../../contract/mocks/replay.json';
 import missions from '../../contract/mocks/missions.json';
 import rendering from '../../contract/mocks/clip-rendering.json';
 import ready from '../../contract/mocks/clip-ready.json';
@@ -193,6 +194,7 @@ export const connectTikTok = () =>
 export const disconnectTikTok = () => request<void>('/tiktok', undefined, { method: 'DELETE', session: 'required' });
 export const scanChallenge = (challengeId: string, code: string) =>
   request(`/challenges/${id(challengeId)}/scan`, challengeMock as Challenge, { method: 'POST', session: 'required', body: { code } });
+export const getReplay = () => request('/replay', replayMoments as { items: ReplayMoment[] });
 
 // Only the signed-in server can issue or validate a voucher. Offline previews live separately.
 async function rewards<T>(path: string, options: Options = {}): Promise<T> {

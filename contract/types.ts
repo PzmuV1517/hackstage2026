@@ -238,3 +238,14 @@ export interface RewardStore {
 }
 
 export type Redemption = { requestId: string; revision: number; previousCount: number };
+
+// Replay moments built from uploads (GET /api/replay), newest first. No setlist needed.
+export interface ReplayMoment {
+  id: string; // "song:<songPlayId>" or "moment:<first video id>"
+  title: string; // "Artist · Song" when synced, else the artist on that stage at that time, else the stage
+  stage: string | null; // nearest stage to the videos
+  startsAt: ISODate | null; // first and last recording time, festival local time
+  endsAt: ISODate | null;
+  songPlayId: string | null; // set: open the multicam player for this song
+  videos: { videoId: string; username: string; capturedAt: ISODate | null; durationS: number | null; url: string; thumbnailUrl: string | null }[];
+}

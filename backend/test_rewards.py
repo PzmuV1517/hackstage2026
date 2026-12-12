@@ -40,7 +40,7 @@ class Rewards(unittest.TestCase):
         cls.addClassCleanup(env.stop)
         with patch("boto3.client"):
             from app.main import app, tiktok
-        cls.scan = {"code": tiktok.CHALLENGES["qr"]["code"]}
+        cls.scan = {"code": tiktok.CHALLENGES["popup"]["code"]}
         cls.client = TestClient(app).__enter__()
         cls.addClassCleanup(cls.client.__exit__, None, None, None)
 
@@ -63,7 +63,7 @@ class Rewards(unittest.TestCase):
 
     def earn(self, user):
         for _ in range(2):
-            r = self.client.post("/api/challenges/qr/scan", headers=user, json=self.scan)
+            r = self.client.post("/api/challenges/popup/scan", headers=user, json=self.scan)
             self.assertEqual(r.status_code, 200)
         self.assertEqual(self.state(user)["earned"], 100)
 

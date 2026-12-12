@@ -115,7 +115,8 @@ function UploadForm({ item }: { item?: Objective }) {
   if (video) return <View style={styles.panel}>
     <Label style={styles.section}>Video submitted</Label>
     <VideoStatus video={video} />
-    <LinkRow label="Back to Missions" onPress={() => router.dismissTo('/missions')} />
+    {item ? <LinkRow label="Back to Missions" onPress={() => router.dismissTo('/missions')} /> :
+      <LinkRow label="Back to profile" onPress={() => router.navigate('/profile')} />}
   </View>;
   if (saved) return <View style={styles.panel}>
     <Check size={26} color={color.accent} />
