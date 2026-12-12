@@ -3,10 +3,13 @@ import { StyleSheet, View } from 'react-native';
 import { useEvent } from 'expo';
 import { useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
 import { useVideoPlayer, VideoView } from 'expo-video';
-import { AudioLines, Camera, Pause, Play, RotateCcw, RotateCw } from 'lucide-react-native';
+import { AudioLines, Camera, ChevronLeft, Pause, Play, RotateCcw, RotateCw } from 'lucide-react-native';
 import type { Multicam } from '../../../contract/types';
 import { Button, Label } from '../components/UI';
 import { color, fonts, radius, space, ui } from '../theme';
+import { ClipAction } from './ClipAction';
+import { Original } from './Original';
+import { Action } from './Screen';
 
 type Angle = Multicam['cameras'][number];
 
@@ -43,6 +46,7 @@ export function MulticamPlayer({ data: { songPlay, cameras }, videoId, start }: 
   const audio = useAudioPlayer(songPlay.audioUrl, { updateInterval: 100 });
   const status = useAudioPlayerStatus(audio);
   const [selected, setSelected] = useState(videoId);
+  const [watching, setWatching] = useState<string>();
   const [width, setWidth] = useState(0);
   const [error, setError] = useState('');
   const positioned = useRef(false);
@@ -75,6 +79,12 @@ export function MulticamPlayer({ data: { songPlay, cameras }, videoId, start }: 
     if (time >= duration || status.didJustFinish) await seek(0);
     audio.play();
   }
+
+  if (watching) return <>
+    <Original uri={watching} />
+    <Label style={ui.heading}>{songPlay.title} · Clip</Label>
+    <Action label="Back to replay" icon={ChevronLeft} secondary onPress={() => setWatching(undefined)} />
+  </>;
 
   return <View style={{ gap: space.sm }}>
     <View style={[styles.stage, ui.center]}>
@@ -133,6 +143,10 @@ export function MulticamPlayer({ data: { songPlay, cameras }, videoId, start }: 
         </Button>;
       })}
     </View>}
+    <ClipAction songPlayId={songPlay.id} onWatch={url => {
+      audio.pause();
+      setWatching(url);
+    }} />
   </View>;
 }
 
