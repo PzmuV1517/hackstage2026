@@ -1,18 +1,18 @@
+import { useCallback } from 'react';
 import { ScrollView } from 'react-native';
 import { MissionCard } from '../../../src/components/MissionCard';
-import { currentUserId, getFestival, getMissions, USE_MOCKS } from '../../../src/api';
+import { getFestival, getMissions, USE_MOCKS } from '../../../src/api';
+import { useAccount } from '../../../src/player/account';
 import { Label, Pending } from '../../../src/components/UI';
 import { useResource } from '../../../src/hooks/useResource';
 import { space, ui } from '../../../src/theme';
 
-async function loadMissions() {
-  if (!currentUserId) throw new Error('Set EXPO_PUBLIC_USER_ID to load live missions.');
-  const [{ items }, festival] = await Promise.all([getMissions(currentUserId), getFestival()]);
-  return { items, sites: [...festival.stages, ...festival.places] };
-}
-
 export default function Missions() {
-  const result = useResource(loadMissions);
+  const userId = useAccount()?.user?.id ?? '';
+  const result = useResource(useCallback(async () => {
+    const [{ items }, festival] = await Promise.all([getMissions(userId), getFestival()]);
+    return { items, sites: [...festival.stages, ...festival.places] };
+  }, [userId]));
   if (!result.data) return <Pending {...result} />;
   const { sites, items } = result.data;
   return <ScrollView contentContainerStyle={{ alignSelf: 'center', width: '100%', maxWidth: 760, padding: space.lg, gap: space.lg }}>

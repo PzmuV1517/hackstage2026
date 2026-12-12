@@ -1,7 +1,10 @@
 import type {
   ActivityBucket, Clip, Dashboard, Festival, ISODate, MapSnapshot, Mission,
-  Multicam, Performance, User, Video, VideoStatus,
+  Multicam, Performance, Profile, Session, SignIn, SignUp, User, Video, VideoStatus,
 } from '../../contract/types';
+import { Platform } from 'react-native';
+import * as SecureStore from 'expo-secure-store';
+import { demoLogin, demoRestore, demoSignOut } from './player/demoAccount';
 import user from '../../contract/mocks/user.json';
 import userVideos from '../../contract/mocks/user-videos.json';
 import festival from '../../contract/mocks/festival.json';
@@ -20,14 +23,21 @@ import videos from '../../contract/mocks/videos.json';
 
 export const USE_MOCKS = process.env.EXPO_PUBLIC_USE_MOCKS !== 'false';
 const base = process.env.EXPO_PUBLIC_API_URL?.replace(/\/+$/, '');
-export const currentUserId = USE_MOCKS ? user.id : process.env.EXPO_PUBLIC_USER_ID;
+const web = Platform.OS === 'web';
+const sessionKey = 'crowdly.session';
+let onExpired: (() => void) | undefined;
+
+export function onSessionExpired(handler: () => void) {
+  onExpired = handler;
+}
+
 export const demoTime = USE_MOCKS ? snapshot.at : undefined;
 export const demoStart = USE_MOCKS ? activity.items[0]?.at : undefined;
 type List<T> = { items: T[] };
 type Options = {
   signal?: AbortSignal;
-  method?: 'POST' | 'PATCH';
-  userId?: string;
+  method?: 'POST' | 'PATCH' | 'DELETE';
+  session?: 'start' | 'required';
   body?: FormData | Record<string, string>;
   query?: Record<string, string | number | undefined>;
 };
@@ -38,7 +48,7 @@ export class ApiError extends Error {
   }
 }
 
-// Fixtures are static examples. No writes persist or advance the map clock.
+// Media and festival fixtures are static. Offline profiles have their own storage.
 async function request<T>(path: string, fixture: T, options: Options = {}): Promise<T> {
   if (USE_MOCKS) return fixture;
   if (!base) throw new ApiError('Set EXPO_PUBLIC_API_URL to connect to the server.');
@@ -47,9 +57,15 @@ async function request<T>(path: string, fixture: T, options: Options = {}): Prom
     if (value !== undefined) query.set(key, String(value));
   }
   const headers: Record<string, string> = {};
-  if (options.userId !== undefined) {
-    if (!options.userId.trim()) throw new ApiError('A user ID is required.');
-    headers['X-User-Id'] = options.userId;
+  if (options.session && web) headers['X-Crowdly-Client'] = 'web';
+  if (options.session === 'required' && !web) {
+    const saved = await SecureStore.getItemAsync(sessionKey);
+    const session = saved && JSON.parse(saved);
+    if (!session || session.base !== base) {
+      onExpired?.();
+      throw new ApiError('Please sign in again.', 401);
+    }
+    headers.Authorization = 'Bearer ' + session.token;
   }
   let body: FormData | string | undefined;
   if (options.body instanceof FormData) body = options.body;
@@ -61,10 +77,13 @@ async function request<T>(path: string, fixture: T, options: Options = {}): Prom
   const url = base + '/api' + path + (query.toString() ? '?' + query : '');
   let response: Response;
   try {
-    response = await fetch(url, { method: options.method ?? 'GET', headers, body, signal: options.signal });
+    response = await fetch(url, { method: options.method ?? 'GET', headers, body, signal: options.signal,
+      credentials: web && options.session ? 'include' : 'omit' });
   } catch {
     throw new ApiError('Could not reach Crowdly. Check your connection and server URL.');
   }
+  if (response.status === 204) return undefined as T;
+  if (response.status === 401 && options.session === 'required') onExpired?.();
   const data = await response.json().catch(() => null);
   if (!response.ok) throw new ApiError(data?.error ?? `Request failed (${response.status})`, response.status);
   if (data === null) throw new ApiError('Invalid response from Crowdly.', response.status);
@@ -72,11 +91,29 @@ async function request<T>(path: string, fixture: T, options: Options = {}): Prom
 }
 
 const id = encodeURIComponent;
-export const createUser = (username: string) =>
-  request<User>('/users', user, { method: 'POST', body: { username } });
+export async function authenticate(body: SignUp | SignIn): Promise<Profile> {
+  if (USE_MOCKS) return demoLogin(body);
+  const result = await request<Session | null>('identifier' in body ? '/sessions' : '/users', null,
+    { method: 'POST', body, session: 'start' });
+  if (!result?.profile || (!web && !result.token)) throw new ApiError('The server does not support accounts yet.');
+  if (!web) await SecureStore.setItemAsync(sessionKey, JSON.stringify({ base, token: result.token }));
+  return result.profile;
+}
+
+export async function restoreSession() {
+  if (USE_MOCKS) return demoRestore();
+  return request<Profile | null>('/sessions/current', null, { session: 'required' });
+}
+
+export async function endSession() {
+  if (USE_MOCKS) return demoSignOut();
+  await request('/sessions/current', undefined, { method: 'DELETE', session: 'required' });
+  if (!web) await SecureStore.deleteItemAsync(sessionKey);
+}
+
 export const getUser = (userId: string) => request<User>(`/users/${id(userId)}`, user);
 export const getUserVideos = (userId: string) =>
-  request(`/users/${id(userId)}/videos`, userVideos as List<Video>);
+  request(`/users/${id(userId)}/videos`, userVideos as List<Video>, { session: 'required' });
 export const getFestival = () => request('/festival', festival as Festival);
 export const getPerformances = () => request<List<Performance>>('/performances', performances);
 export const getMap = (at: ISODate, windowS = 300, signal?: AbortSignal) =>
@@ -84,12 +121,12 @@ export const getMap = (at: ISODate, windowS = 300, signal?: AbortSignal) =>
 export const getActivity = (from: ISODate, to: ISODate, bucketS = 60, signal?: AbortSignal) =>
   request<List<ActivityBucket>>('/activity', activity, { query: { from, to, bucketS }, signal });
 
-export function uploadVideo(userId: string, file: Blob | { uri: string; name: string; type: string }, missionId?: string) {
+export function uploadVideo(file: Blob | { uri: string; name: string; type: string }, missionId?: string) {
   const body = new FormData();
   // React Native accepts a file descriptor in place of a browser File.
   body.append('file', file as Blob);
   if (missionId) body.append('missionId', missionId);
-  return request('/videos', processing as Video, { method: 'POST', userId, body });
+  return request('/videos', processing as Video, { method: 'POST', session: 'required', body });
 }
 
 export const getVideo = (videoId: string) =>
@@ -99,12 +136,12 @@ export const getMulticam = (songPlayId: string) =>
 export function getMissions(userId: string) {
   return request<List<Mission>>('/missions', missions, { query: { userId } });
 }
-export const createClip = (userId: string, songPlayId: string) =>
-  request('/clips', rendering as Clip, { method: 'POST', userId, body: { songPlayId } });
-export const getClip = (clipId: string) => request(`/clips/${id(clipId)}`, ready as Clip);
+export const createClip = (songPlayId: string) =>
+  request('/clips', rendering as Clip, { method: 'POST', session: 'required', body: { songPlayId } });
+export const getClip = (clipId: string) => request(`/clips/${id(clipId)}`, ready as Clip, { session: 'required' });
 export const getDashboard = () => request<Dashboard>('/dashboard', dashboard);
 export const getVideos = (filters: { status?: VideoStatus; songPlayId?: string; limit?: number } = {}) =>
   request('/videos', videos as List<Video>, { query: { limit: 50, ...filters } });
-export const moderateVideo = (userId: string, videoId: string, status: 'accepted' | 'rejected') =>
+export const moderateVideo = (videoId: string, status: 'accepted' | 'rejected') =>
   request(`/videos/${id(videoId)}`, (status === 'accepted' ? accepted : rejected) as Video,
-    { method: 'PATCH', userId, body: { status } });
+    { method: 'PATCH', body: { status } });

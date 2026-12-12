@@ -1,18 +1,16 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { Platform } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import type { Clip, User } from '../../../contract/types';
-import { createClip, createUser, USE_MOCKS } from '../api';
-
-const key = USE_MOCKS ? 'crowdly.demo.profile' : 'crowdly.profile.' + process.env.EXPO_PUBLIC_API_URL;
+import type { Clip, Profile, SignIn, SignUp } from '../../../contract/types';
+import { authenticate, createClip, endSession, onSessionExpired, restoreSession } from '../api';
 
 export type Preview = { id: string; uri: string; name: string };
 type Account = {
-  user: User | null;
+  user: Profile | null;
   previews: Preview[];
   clips?: Record<string, Clip | 'submitting' | 'error'>;
 };
 let account: Account | undefined;
+let restoring: Promise<void> | undefined;
 const listeners = new Set<() => void>();
 
 function publish(value: Account) {
@@ -20,37 +18,38 @@ function publish(value: Account) {
   listeners.forEach(listener => listener());
 }
 
+onSessionExpired(() => {
+  if (account?.user) publish({ user: null, previews: [] });
+});
+
 function subscribe(listener: () => void) {
   listeners.add(listener);
   return () => { listeners.delete(listener); };
 }
 
 async function restore() {
-  let user: User | null = null;
+  let user: Profile | null = null;
   try {
-    const saved = await AsyncStorage.getItem(key);
-    if (saved) user = JSON.parse(saved);
+    user = await restoreSession();
   } catch {
-    // A missing or unreadable local profile can be reopened by username.
+    // Never trust a cached username if the session can't be verified.
   }
   if (!account) publish({ user, previews: [] });
 }
 
 export function useAccount() {
   const snapshot = useSyncExternalStore(subscribe, () => account, () => undefined);
-  useEffect(() => { if (!account) void restore(); }, []);
+  useEffect(() => { if (!account) restoring ??= restore(); }, []);
   return snapshot;
 }
 
-export async function openProfile(username: string) {
-  const result = await createUser(username);
-  const user = USE_MOCKS ? { ...result, username } : result;
-  await AsyncStorage.setItem(key, JSON.stringify(user));
+export async function openProfile(credentials: SignUp | SignIn) {
+  const user = await authenticate(credentials);
   publish({ user, previews: [] });
 }
 
 export async function signOut() {
-  await AsyncStorage.removeItem(key);
+  await endSession();
   if (Platform.OS === 'web') {
     account?.previews.forEach(video => URL.revokeObjectURL(video.uri));
   }
@@ -75,7 +74,7 @@ export async function startClip(songPlayId: string) {
   if (!user || previous === 'submitting' || (typeof previous === 'object' && previous.status === 'rendering')) return;
   saveClip(songPlayId, 'submitting');
   try {
-    const clip = await createClip(user.id, songPlayId);
+    const clip = await createClip(songPlayId);
     if (account?.user === user) saveClip(songPlayId, clip);
   } catch {
     if (account?.user === user) saveClip(songPlayId, 'error');

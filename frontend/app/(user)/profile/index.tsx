@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react';
-import { Image, View } from 'react-native';
+import { ActivityIndicator, Image, View } from 'react-native';
 import { router, useIsFocused } from 'expo-router';
-import { ArrowUpFromLine, Film, LogOut } from 'lucide-react-native';
+import { ArrowUpFromLine, CalendarDays, ChevronDown, ChevronUp, Film, LogOut, Mail } from 'lucide-react-native';
 import { getUserVideos, USE_MOCKS } from '../../../src/api';
 import { Button, Label, Pending } from '../../../src/components/UI';
 import { useResource } from '../../../src/hooks/useResource';
@@ -32,19 +32,45 @@ export default function Profile() {
   const account = useAccount();
   const focused = useIsFocused();
   const [error, setError] = useState('');
-  if (!account) return null;
+  const [details, setDetails] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  if (!account) return <Screen title="Profile"><ActivityIndicator color={color.accent} accessibilityLabel="Loading profile" /></Screen>;
   if (!account.user) return <Screen title="Profile"><ProfileForm /></Screen>;
   const { user, previews } = account;
+  const initials = user.name.split(/\s+/).slice(0, 2).map(word => Array.from(word)[0]).join('').toUpperCase();
+  async function leave() {
+    setLeaving(true);
+    setError('');
+    setDetails(false);
+    try { await signOut(); }
+    catch { setError('Couldn’t sign out. Check your connection and try again.'); }
+    finally { setLeaving(false); }
+  }
   return <Screen title="Profile" action={<Button accessibilityLabel="Sign out" style={ui.row}
-    onPress={() => signOut().catch(() => setError('Couldn’t sign out. Try again.'))}>
+    disabled={leaving} onPress={leave}>
     <LogOut size={18} color={color.secondary} /><Label style={ui.small}>Sign out</Label>
   </Button>}>
     <View style={ui.panel}>
       <View style={[ui.row, { gap: space.lg }]}>
         <View style={[ui.center, { width: 64, height: 64, borderRadius: 32, backgroundColor: color.accent }]}>
-          <Label style={[ui.title, { color: color.bg }]}>{user.username[0].toUpperCase()}</Label>
+          <Label style={[ui.heading, { color: color.bg, fontSize: 24 }]}>{initials}</Label>
         </View>
-        <Label style={[ui.heading, { flexShrink: 1 }]}>@{user.username}</Label>
+        <View style={{ flex: 1, gap: space.xs }}>
+          <Label style={ui.heading}>{user.name}</Label>
+          <Label style={{ color: color.secondary }}>@{user.username}</Label>
+        </View>
+      </View>
+      <View style={ui.line}>
+        <Button style={ui.between} onPress={() => setDetails(!details)} accessibilityState={{ expanded: details }}>
+          <Label>Account details</Label>
+          {details ? <ChevronUp size={18} color={color.secondary} /> : <ChevronDown size={18} color={color.secondary} />}
+        </Button>
+        {details && <View style={{ gap: space.md, paddingVertical: space.sm }}>
+          <View style={ui.row}><Mail size={18} color={color.secondary} />
+            <Label style={{ flex: 1 }}>{user.email}</Label></View>
+          <View style={ui.row}><CalendarDays size={18} color={color.secondary} />
+            <Label>Birthday · {user.birthday.split('-').reverse().join('/')}</Label></View>
+        </View>}
       </View>
       <Action icon={ArrowUpFromLine} label="Upload video" onPress={() => router.navigate('/upload')} />
     </View>
