@@ -38,6 +38,7 @@ BRAND_RADIUS = 0.05
 EXPLORE_RADIUS = 0.18  # "filmed at this stage"
 THEN_RADIUS = 0.3  # how far from the stage an old video can be for a then-and-now mission
 TWIN_DIST = 0.03  # two cameras this close filming the same moment are "twins"
+TWIN_SHARE = 0.1  # share of users who can get a twins mission per tick (in a dense crowd everyone has a twin)
 STEADY = 0.8  # share of a song one segment must cover
 DROPS: dict[str, float] = {}  # songPlayId -> second of the drop within the song (fill in for demo songs)
 WEIGHT = {"angle": 1.0, "stage": 1.5, "brand": 1.2, "moment": 1.4, "drop": 2.0,
@@ -219,7 +220,7 @@ def stage_spots(s) -> tuple[tuple[float, float], list[tuple[str, float, float]]]
 def _twin(user_id, recent, videos, festival, tick) -> dict | None:
     """Someone else filmed the same song moment right next to this user: meet at the nearest sponsor."""
     sponsors = [pl for pl in festival["places"] if pl["kind"] == "sponsor"]
-    if not sponsors:
+    if not sponsors or random.Random(f"twins:{user_id}:{int(tick.timestamp())}").random() >= TWIN_SHARE:
         return None
     for v in recent:
         start = _t(v["capturedAt"])
@@ -439,6 +440,7 @@ if __name__ == "__main__":  # self-check against contract/mocks: python3 backend
     assert missions == missions_for_user("u_1", festival, performances, videos, at + timedelta(minutes=5))
 
     # Twins: u_9 filmed the same song moment right next to u_1's v_1 → extra mission at the sponsor stand.
+    TWIN_SHARE = 1
     twin_video = video("v_twin", "u_9", 0.49, 0.3, captured=v1["capturedAt"], song="sp_1")
     with_twin = missions_for_user("u_1", festival, performances, videos + [twin_video], at)
     assert with_twin[0]["id"] == f"m_{tid}_twins_u_9" and "@u_9" in with_twin[0]["title"]
