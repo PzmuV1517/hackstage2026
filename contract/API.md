@@ -72,7 +72,7 @@ POST /api/videos ──► processing ──► accepted
 | `missing_metadata` | The file has no usable GPS/time and no AprilTag was found. Most likely the video was re-shared or compressed. Ask for the original from the camera roll |
 | `outside_festival` | GPS/time is outside the festival area or dates |
 | `not_festival` | The filter thinks it's not festival footage |
-| `unusable` | Festival footage, but too dark, blurry, shaky or blocked to use |
+| `unusable` | Festival footage, but too dark, blurry or blocked to use |
 | `no_song_match` | Couldn't sync it to any song in the setlist |
 | `duplicate` | Already uploaded |
 | `moderated` | Rejected by an organizer |

@@ -18,7 +18,7 @@ Festival attendees' phones become a distributed camera network. People upload th
 | Database | Hosted Postgres + PostGIS |
 | File storage | SeaweedFS (through its **S3 API**, so moving to Cloudflare R2 later only changes config) |
 | Media processing | FFmpeg / ffprobe, exiftool, OpenCV (AprilTags + homography) |
-| Video filter (VLA) | **TBD**. Ship it behind a stub that accepts everything |
+| Video filter (VLM) | Qwen3-VL (8B FP8 or 4B) served by vLLM on a GPU PC, called through `vision/api.py`. See `vision/README.md`. Without `VISION_URL` every upload passes |
 | Hosting | localhost now, Cloudflare later (see Deployment) |
 
 Not used: Next.js, react-bits, Redis/Celery (FastAPI background tasks are enough).
@@ -49,6 +49,7 @@ backend/             FastAPI project — see backend/README.md to run it
   app/main.py db.py storage.py festival.py festival.json   (BE1)
   app/pipeline/      run.py sync.py clips.py (BE1) · metadata.py apriltag.py missions.py (BE3) · filter.py (BE2)
   data/songs/        studio tracks <songPlayId>.mp3 (gitignored, share them outside git)
+vision/              video classifier service (BE2): frames → Qwen3-VL on vLLM — see vision/README.md
 AGENTS.md / CLAUDE.md   rules for AI assistants
 ```
 
@@ -70,7 +71,7 @@ def read_metadata(path) -> dict | None
 #   {"capturedAt": datetime (tz-aware), "lat": float, "lng": float, "durationS": float} or None
 # BE3: apriltag.py (only called when read_metadata gave no location)
 def locate_by_apriltag(path) -> tuple[float, float] | None   # (lat, lng) of the tag's known position
-# BE2: filter.py (video classifier; VISION_URL unset returns (True, None, []))
+# BE2: filter.py (posts the video to vision/api.py; VISION_URL unset returns (True, None, []))
 def is_festival_footage(path) -> tuple[bool, str | None, list[str]]   # (ok, reject reason, tags)
 # BE1: sync.py
 def sync_segments(path, captured_at) -> list[dict]            # Segment dicts, see contract/types.ts
