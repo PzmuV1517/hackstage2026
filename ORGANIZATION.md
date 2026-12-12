@@ -29,9 +29,9 @@ Not used: Next.js, react-bits, Redis/Celery (FastAPI background tasks are enough
 |---|---|---|
 | **FE1** ianis_psr | Map + heatmap + timeline, missions, organizer dashboard (web), API client | `frontend/app/(user)/map*`, `missions*`, `frontend/app/organizer/`, `frontend/src/api.ts`, `frontend/src/map/` |
 | **FE2** vladmiscoci | Username onboarding, upload flow, multicam player, clips, profile | `frontend/app/(user)/upload*`, `replay/`, `clips*`, `profile*`, `frontend/src/player/` |
-| **BE1** PzmuV1517 | FastAPI app, DB models, all routes, storage, pipeline orchestration, Cloudflare plan. **Owns the contract** | `backend/app/main.py`, `api/`, `db.py`, `models.py`, `storage.py`, `pipeline/run.py` |
-| **BE2** keremuteu | Audio: song identification + sync to the studio track, clip rendering, dashboard "top moments" | `backend/app/pipeline/sync.py`, `clips.py` |
-| **BE3** stoicescueric | Metadata parsing, AprilTag localization, GPS → map x/y, VLA filter slot, missions generation | `backend/app/pipeline/metadata.py`, `apriltag.py`, `filter.py`, `missions.py` |
+| **BE1** PzmuV1517 | FastAPI app, DB migrations, all routes, storage, pipeline orchestration, **audio sync + clip rendering**, Cloudflare plan. **Owns the contract** | `backend/app/main.py`, `db.py`, `storage.py`, `festival.py(.json)`, `pipeline/run.py`, `sync.py`, `clips.py`, `backend/migrations/` |
+| **BE2** keremuteu | Video classifier (the filter that rejects non-festival footage) | `backend/app/pipeline/filter.py`, `vision/` |
+| **BE3** stoicescueric | Metadata parsing, AprilTag localization, missions generation | `backend/app/pipeline/metadata.py`, `apriltag.py`, `missions.py` |
 | Everyone | API contract | `contract/` (PR + 1 FE and 1 BE approval) |
 
 Shared config files (`package.json`, `app.json`, `requirements.txt`): FE1 owns the frontend ones and BE1 owns the backend ones. Everyone else asks them before adding a dependency.
@@ -47,7 +47,7 @@ frontend/            Expo project (created by FE1 in hour 0)
   src/map/  src/player/
 backend/             FastAPI project — see backend/README.md to run it
   app/main.py db.py storage.py festival.py festival.json   (BE1)
-  app/pipeline/      run.py (BE1) · metadata.py apriltag.py filter.py missions.py (BE3) · sync.py clips.py (BE2)
+  app/pipeline/      run.py sync.py clips.py (BE1) · metadata.py apriltag.py missions.py (BE3) · filter.py (BE2)
   data/songs/        studio tracks <songPlayId>.mp3 (gitignored, share them outside git)
 AGENTS.md / CLAUDE.md   rules for AI assistants
 ```
@@ -70,11 +70,11 @@ def read_metadata(path) -> dict | None
 #   {"capturedAt": datetime (tz-aware), "lat": float, "lng": float, "durationS": float} or None
 # BE3: apriltag.py (only called when read_metadata gave no location)
 def locate_by_apriltag(path) -> tuple[float, float] | None   # (lat, lng) of the tag's known position
-# BE3: filter.py (VLA chosen later; the stub returns (True, None))
+# BE2: filter.py (video classifier; the stub returns (True, None))
 def is_festival_footage(path) -> tuple[bool, str | None]
-# BE2: sync.py
+# BE1: sync.py
 def sync_segments(path, captured_at) -> list[dict]            # Segment dicts, see contract/types.ts
-# BE2: clips.py
+# BE1: clips.py
 def render_clip(song_play, segments_by_video, out_path) -> None  # writes the mp4 to out_path
 #   song_play has "audioPath" (studio mp3); segments_by_video = {local_video_path: [Segment, ...]}
 ```
@@ -92,7 +92,7 @@ Rejection order in `run.py`: no metadata and no AprilTag → `missing_metadata` 
 - Files re-shared through social apps usually have their metadata stripped. That's expected, and they fall back to AprilTags or get rejected.
 - AprilTags are for **emergencies only** (e.g. no GPS signal in the crowd). Tag IDs map to known positions in a small table.
 
-### Sync rules (BE2)
+### Sync rules (BE1)
 
 - Use the studio recording, but only for clips that **actually happened during that song at the festival**. First use `capturedAt` to narrow down which song was playing (setlist times), then confirm with audio matching.
 - Keep only the parts that **sync properly** with the studio track (high correlation). Everything else is dropped, not shown.

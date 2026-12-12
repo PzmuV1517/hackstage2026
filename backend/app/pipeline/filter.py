@@ -1,4 +1,4 @@
-# Owner: BE3 (stoicescueric). Stub: VLA model TBD.
+# Owner: BE2 (keremuteu). Stub: video classifier TBD.
 
 
 def is_festival_footage(path):
