@@ -9,7 +9,8 @@
    clip follows the show in the order it happened.
 3. The edit: the build-up holds one camera (BUILD_BEATS per shot); a hard cut lands exactly on the drop with a
    white flash and a zoom punch; then DROP_BEATS of FAST_BEATS cuts sweeping through every angle (left -> center
-   -> right and back), each with a small punch; after that a bar per shot (FAST_BEATS in the loudest moments).
+   -> right), each with a small punch; after that a bar per shot (FAST_BEATS in the loudest moments).
+   Every cut goes to the camera that has been off screen the longest, so all angles get used, not two in turn.
 4. The sound is only the cameras' own audio: whichever phone is on screen, level-matched, crossfaded at the cuts.
 """
 import json
@@ -22,12 +23,12 @@ import numpy as np
 
 from app.pipeline.sync import FPS, HOP, load_audio
 
-CLIP_S = 60.0  # target clip length
+CLIP_S = 30.0  # target clip length: TikTok/Reels length, and short enough that the angles stay rich
 LEAD_BEATS = 16  # build-up: start 4 bars before the drop
 BUILD_BEATS = 8  # build-up shots: 2 bars, one long hold
 DROP_BEATS = 16  # after the drop: 4 bars of FAST_BEATS cuts
 CROWD_AFTER_S = 4.0  # the crowd's reaction is measured over this long after a candidate drop
-ANGLES_AFTER_S, MAX_ANGLES = 8.0, 4  # ...and the angles available for the fast cuts after it (more is better, up to 4)
+ANGLES_AFTER_S, MAX_ANGLES = 8.0, 4  # ...and the angles filming after it and across the clip (more is better, up to 4)
 PUNCH, SMALL_PUNCH, PUNCH_S, FLASH_S = 0.15, 0.06, 0.35, 0.25  # zoom-in that settles, white flash on the drop
 FADE_OUT_S = 2.0  # picture to black and sound to silence together at the end
 MOTION_FPS = 10  # frames per second sampled for picture motion
@@ -164,7 +165,8 @@ def plan(segments_by_video, beats, loudness, crowd=None):
         rise = after.mean() - before.mean()
         g, react, fast = frames(start, end), frames(t, t + CROWD_AFTER_S), frames(t, t + ANGLES_AFTER_S)
         avg = lambda x: float(x.mean()) if len(x) else 0.0
-        hype = max(rise, 0) + 0.5 * avg(crowd[react]) + 0.1 * avg(np.minimum(conf_n[fast], MAX_ANGLES))  # more angles to cut through
+        angles = 0.5 * avg(np.minimum(conf_n[fast], MAX_ANGLES)) + 0.5 * avg(np.minimum(conf_n[g], MAX_ANGLES))  # after the drop + whole clip
+        hype = max(rise, 0) + 0.5 * avg(crowd[react]) + 0.3 * angles  # angles weigh most: variety is what sells it
         score = hype * any_cov[g].mean() ** 2 + 0.01 * any_cov[g].mean() + 0.05 * (conf_n[g] >= 2).mean()
         if not best or score > best[0]:
             best = (score, start, end, i, t)
@@ -194,7 +196,7 @@ def plan(segments_by_video, beats, loudness, crowd=None):
     def options(t):
         return [(p, b, off) for p, c in cams.items() for a, b, off in c["conf"] if a <= t + 0.01 and b > t + 0.05]
 
-    shots, last, direction, t = [], None, 1, start
+    shots, last, seen, t = [], None, {}, start
     while t < end - 0.05:
         nxt = next((c for c in edges[1:] if c >= t + MIN_SHOT_S - 1e-9), end)  # skip a cut that would leave a flash shot
         opts = options(t)
@@ -207,19 +209,13 @@ def plan(segments_by_video, beats, loudness, crowd=None):
         opts = [o for o in opts if o[1] - t >= min(MIN_SHOT_S, nxt - t)] or opts  # no flash shots
         others = [o for o in opts if o[0] != last] or opts
         x = lambda p: cams[p]["x"]
-        if t < drop - 0.01:  # build-up: the camera that can hold the longest
-            pick = max(others, key=lambda o: o[1])
-        elif last is None or last not in cams:
-            pick = min(others, key=lambda o: (x(o[0]) * direction, -o[1]))
-        else:
-            ahead = [o for o in others if (x(o[0]) - x(last)) * direction > 0]
-            if not ahead:
-                direction = -direction
-                ahead = [o for o in others if (x(o[0]) - x(last)) * direction > 0] or others
-            pick = min(ahead, key=lambda o: (abs(x(o[0]) - x(last)), -o[1]))
-        p, b, off = pick
+        # the camera off screen the longest; ties: in the build-up the one that can hold longest, else the nearest
+        # neighbour (a sweep across the crowd rather than jumping side to side)
+        tie = (lambda o: -o[1]) if t < drop - 0.01 else (lambda o: abs(x(o[0]) - x(last)) if last in cams else x(o[0]))
+        p, b, off = min(others, key=lambda o: (seen.get(o[0], -1), tie(o)))
         d = min(b, nxt) - t
         shots.append((p, t - off, t, d))
+        seen[p] = len(shots)
         last, t = p, t + d
 
     merged = []  # a camera that keeps rolling across a cut point is one shot
@@ -408,7 +404,7 @@ if __name__ == "__main__":  # self-check: python3 -m app.pipeline.clips (from ba
             "b": [{"songStartS": 28, "videoStartS": 3, "durationS": 12, "x": 0.5, "y": 0.5, "videoDurationS": 50}],
             "c": [{"songStartS": 45, "videoStartS": 0, "durationS": 15, "x": 0.9, "y": 0.5, "videoDurationS": 15}]}
     s, e, shots, drop, drop_end = plan(segs, beats, loud)
-    assert abs(drop - 30) < 1e-6 and abs(s - 22) < 1e-6 and abs(e - 59.5) < 0.1, (drop, s, e)  # 4 bars before the drop; ends on a beat
+    assert abs(drop - 30) < 1e-6 and abs(s - 22) < 1e-6 and abs(e - (s + CLIP_S)) < 1e-6, (drop, s, e)  # 4 bars before the drop; ends on a beat
     assert any(abs(t - 30) < 1e-6 for _, _, t, _ in shots), shots  # a hard cut exactly on the drop
     assert shots[-1][3] >= FADE_OUT_S - 1e-6, shots  # the fade-out fits in the last shot
     assert [round(d, 2) for _, _, t, d in shots if 30 <= t < drop_end][:3] == [1.0, 1.0, 1.0], shots  # then 2-beat cuts
@@ -422,6 +418,8 @@ if __name__ == "__main__":  # self-check: python3 -m app.pipeline.clips (from ba
     offs = {"a": 20, "b": 25, "c": 45}
     assert all(p is None or abs(vs - (t - offs[p])) < 1e-6 for p, vs, t, _ in shots), shots  # video time = song time - offset
     assert all(x[0] != y[0] for x, y in zip(shots, shots[1:])), shots  # merged: no cut to the same camera
+    rot = plan({k: [{"songStartS": 0, "videoStartS": 0, "durationS": 60, "x": x}] for k, x in (("l", 0.1), ("m", 0.5), ("r", 0.9))}, beats, loud)[2]
+    assert all(len({p for p, *_ in rot[i:i + 3]}) == 3 for i in range(len(rot) - 2)), rot  # 3 cameras: each gets used in turn
     assert all(d >= MIN_SHOT_S - 1e-6 for *_, d in shots[:-1]), shots  # no flash shots
     assert [p for p, _, t, d in shots if t <= 42 < t + d] == [None], shots  # nobody confirmed 40-45: black, no unverified footage
     for p, vs, t, d in shots:  # every shot lies inside a confirmed segment of its camera
