@@ -140,15 +140,7 @@ def _candidates(festival, performances, videos, tick) -> list[dict]:
         ends = min(tick + timedelta(seconds=MISSION_S), _t(p["endsAt"]))
         shows.append((s, p, ends))
         ctx = {"artist": p["artist"], "stage": s["name"]}
-        # The stage faces the map centre; the crowd's right is (fy, -fx) since y points south.
-        fx, fy = 0.5 - s["x"], 0.5 - s["y"]
-        n = math.hypot(fx, fy)
-        fx, fy = (fx / n, fy / n) if n > 1e-6 else (0.0, 1.0)
-        front = (s["x"] + RING * fx, s["y"] + RING * fy)
-        spots = []
-        for deg, label in ANGLES:
-            c, sn = math.cos(math.radians(deg)), math.sin(math.radians(deg))
-            spots.append((label, s["x"] + RING * (c * fx + sn * fy), s["y"] + RING * (c * fy - sn * fx)))
+        front, spots = stage_spots(s)
 
         # Gap: the whole stage if nobody films it, otherwise each angle.
         if not any(_dist(v["location"], {"x": front[0], "y": front[1]}) <= RING for v in recent):
@@ -189,7 +181,7 @@ def _candidates(festival, performances, videos, tick) -> list[dict]:
             o = max(old, key=lambda v: (sum(g["durationS"] for g in v["segments"]), v["id"]))
             d = _t(o["capturedAt"])
             add("then", f"{s['id']}_then", o["location"]["x"], o["location"]["y"], ANGLE_RADIUS, ends,
-                where=o["username"], day=f"{d:%b} {d.day}", **ctx)
+                where=o.get("username", "a fan"), day=f"{d:%b} {d.day}", **ctx)
 
     if shows:
         for pl in festival["places"]:
@@ -211,6 +203,19 @@ def _candidates(festival, performances, videos, tick) -> list[dict]:
     return sorted(out, key=lambda m: (-m["score"], m["id"]))[:ACTIVE]
 
 
+def stage_spots(s) -> tuple[tuple[float, float], list[tuple[str, float, float]]]:
+    """Crowd centre in front of a stage, and the 5 angle spots as (label, x, y)."""
+    # The stage faces the map centre; the crowd's right is (fy, -fx) since y points south.
+    fx, fy = 0.5 - s["x"], 0.5 - s["y"]
+    n = math.hypot(fx, fy)
+    fx, fy = (fx / n, fy / n) if n > 1e-6 else (0.0, 1.0)
+    spots = []
+    for deg, label in ANGLES:
+        c, sn = math.cos(math.radians(deg)), math.sin(math.radians(deg))
+        spots.append((label, s["x"] + RING * (c * fx + sn * fy), s["y"] + RING * (c * fy - sn * fx)))
+    return (s["x"] + RING * fx, s["y"] + RING * fy), spots
+
+
 def _twin(user_id, recent, videos, festival, tick) -> dict | None:
     """Someone else filmed the same song moment right next to this user: meet at the nearest sponsor."""
     sponsors = [pl for pl in festival["places"] if pl["kind"] == "sponsor"]
@@ -226,7 +231,7 @@ def _twin(user_id, recent, videos, festival, tick) -> dict | None:
                 pl = min(sponsors, key=lambda s: _dist(s, v["location"]))
                 return {"id": f"m_{int(tick.timestamp())}_twins_{o['userId']}", "kind": "twins", "check": "spot",
                         "x": pl["x"], "y": pl["y"], "radius": BRAND_RADIUS, "startsAt": tick,
-                        "endsAt": tick + timedelta(seconds=MISSION_S), "where": o["username"], "place": pl["name"]}
+                        "endsAt": tick + timedelta(seconds=MISSION_S), "where": o.get("username", "a fan"), "place": pl["name"]}
     return None
 
 
