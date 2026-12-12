@@ -57,7 +57,7 @@ export function Requirements({ item, short = false }: { item: Objective; short?:
   const tags = item.kind === 'tiktok' ? item.challenge.hashtags : [];
   const window = site?.mission;
   const qr = item.kind === 'tiktok' && item.challenge.kind === 'qr';
-  const instructions = qr ? [item.description, 'Tap “Scan QR code” and point your camera at the code.',
+  const instructions = item.kind === 'preview' ? item.steps : qr ? [item.description, 'Tap “Scan QR code” and point your camera at the code.',
     'The mission completes the moment the code is recognised.'] :
     site ? [item.description, 'Use the original video with its recording time and location intact.'] :
     [item.description, short ? 'Choose the same video you posted on TikTok.' :
@@ -88,6 +88,7 @@ function Actions({ item }: { item: Objective }) {
   const [error, setError] = useState('');
   const params = paramsFor(item);
   const submit = () => router.push({ pathname: '/missions/submit', params });
+  if (item.kind === 'preview') return <DemoNote>Coming soon. This mission completes automatically once it launches.</DemoNote>;
   if (item.kind === 'location') {
     const { status, estimate, mission } = item.site;
     if (mission.completed) return <View style={ui.row}><CheckCircle2 size={20} color={color.accent} />

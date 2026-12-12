@@ -6,7 +6,7 @@ import { getChallenges, USE_MOCKS } from '../api';
 import { tick } from '../components/AnimatedTabs';
 import { DemoSession } from '../map/navigation/DemoSession';
 import { useAccount } from '../player/account';
-import { localObjective, message, socialObjective } from './model';
+import { localObjective, message, previewObjectives, socialObjective } from './model';
 import { useMissions } from './useMissions';
 
 function useFeed() {
@@ -77,6 +77,7 @@ function useFeed() {
   const items = useMemo(() => [ // TikTok challenges first, in the server's order: the first one is the featured mission
     ...(list?.items ?? []).map(socialObjective),
     ...(local.items ?? []).map(site => localObjective(site, active?.id)),
+    ...previewObjectives,
   ], [local.items, active?.id, list]);
 
   return { items, list, local, error, signedOut, account, refresh, update, previewLink,
@@ -96,8 +97,13 @@ export function MissionProvider({ children }: { children: ReactNode }) {
 }
 
 export function useObjective() {
-  const { missionId, challengeId, from } = useLocalSearchParams<{ missionId?: string; challengeId?: string; from?: string }>();
+  const { missionId, challengeId, previewId, from } =
+    useLocalSearchParams<{ missionId?: string; challengeId?: string; previewId?: string; from?: string }>();
   const feed = useObjectives();
+  if (previewId) {
+    const item = previewObjectives.find(value => value.key === 'preview:' + previewId);
+    return { ...feed, item, missing: item ? undefined : 'This mission is unavailable.', fromMap: false, generic: false };
+  }
   const key = missionId && challengeId ? null : missionId ? 'location:' + missionId : 'tiktok:' + challengeId;
   const item = feed.items.find(value => value.key === key);
   const loaded = missionId ? feed.local.items : feed.list;
