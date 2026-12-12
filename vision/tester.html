@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shot Classifier Tester</title>
+<style>
+:root{--bg:#fff;--fg:#1a1a1a;--muted:#666;--line:#ddd;--card:#f6f6f6;--ok:#1a7f37;--bad:#c62828;--accent:#2457d6}
+@media (prefers-color-scheme:dark){:root{--bg:#121212;--fg:#eee;--muted:#999;--line:#333;--card:#1c1c1c;--ok:#4caf50;--bad:#ef5350;--accent:#6c9cff}}
+*{box-sizing:border-box}
+body{margin:0;padding:16px;background:var(--bg);color:var(--fg);font:14px/1.4 system-ui,sans-serif}
+h1{font-size:18px;margin:0 0 12px}
+h3{font-size:15px;margin:16px 0 8px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}
+input,select,textarea,button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px 8px}
+button{cursor:pointer;background:var(--accent);color:#fff;border-color:var(--accent)}
+button.secondary{background:var(--card);color:var(--fg);border-color:var(--line)}
+button:disabled{opacity:.5;cursor:default}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
+@media (max-width:900px){.grid{grid-template-columns:1fr}}
+video{width:100%;max-height:420px;background:#000;border-radius:6px}
+textarea{width:100%;min-height:280px;font-family:ui-monospace,monospace;font-size:12px}
+#frames{display:flex;gap:4px;overflow-x:auto}
+#frames img{height:72px;border-radius:4px}
+pre{background:var(--card);padding:8px;border-radius:6px;white-space:pre-wrap;word-break:break-word;margin:0;max-height:300px;overflow:auto;font-size:12px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{text-align:left;padding:4px 6px;border-bottom:1px solid var(--line)}
+td.jump{cursor:pointer;text-decoration:underline}
+tr.err td{color:var(--bad)}
+.ok{color:var(--ok)}.bad{color:var(--bad)}.muted{color:var(--muted)}
+label{color:var(--muted)}
+label input{width:80px}
+</style>
+</head>
+<body>
+<h1>Shot classifier tester</h1>
+
+<div class="row">
+  <input id="url" value="http://localhost:8000" size="28" aria-label="Endpoint">
+  <input id="key" placeholder="API key (optional)" size="18" aria-label="API key">
+  <button id="connect">Connect</button>
+  <select id="model" aria-label="Model"></select>
+  <span id="status" class="muted">Not connected</span>
+</div>
+
+<div class="grid">
+  <section>
+    <input type="file" id="file" accept="video/*" aria-label="Video file">
+    <div class="row"><video id="player" controls muted></video></div>
+    <div class="row">
+      <label>Window s <input id="win" type="number" value="4" min="1" step="0.5"></label>
+      <label>Frames <input id="nframes" type="number" value="8" min="1" max="32"></label>
+      <label>Longest edge px <input id="edge" type="number" value="448" min="128" step="32"></label>
+    </div>
+    <div class="row">
+      <button id="one" disabled>Classify window at current time</button>
+      <button id="all" disabled>Classify whole video</button>
+      <button id="stop" class="secondary" disabled>Stop</button>
+    </div>
+    <div id="frames"></div>
+  </section>
+  <section>
+    <details open><summary>System prompt</summary><textarea id="system"></textarea></details>
+    <h3>Last response</h3>
+    <pre id="raw" class="muted">–</pre>
+  </section>
+</div>
+
+<h3>Results</h3>
+<div class="row">
+  <span id="summary" class="muted"></span>
+  <button id="csv" class="secondary">Download CSV</button>
+  <button id="clear" class="secondary">Clear</button>
+</div>
+<table>
+  <thead><tr><th>Video</th><th>Window</th><th>Shot</th><th>Usable</th><th>Reason</th><th>Seconds</th><th>Prompt tokens</th><th>True shot</th><th>True usable</th></tr></thead>
+  <tbody id="rows"></tbody>
+</table>
+
+<script>
+const $ = id => document.getElementById(id);
+const SHOTS = ["crowd", "artist_on_stage", "other"];
+const SCHEMA = {
+  type: "object",
+  properties: {
+    shot_type: { type: "string", enum: SHOTS },
+    usable: { type: "boolean" },
+    reason: { type: "string" },
+  },
+  required: ["shot_type", "usable", "reason"],
+  additionalProperties: false,
+};
+$("system").value = `You classify 4-second windows of festival phone videos. You see frames in order.
+
+shot_type (pick one):
+- crowd: the audience is the main subject, including the backs of heads facing the stage.
+- artist_on_stage: a performer or the stage is the main subject, including screens showing the performer.
+- other: anything else (ground, sky, selfie, food stand, phone screen, darkness with nothing visible).
+
+usable (true/false), judged separately from shot_type:
+- false if the view is mostly blocked, very blurry, shaking too hard to watch, or too dark to see anything.
+- A blurry crowd shot is still shot_type crowd, with usable false.
+- Dark concert lighting is normal. Mark false only if nothing is recognizable.
+
+reason: if usable is false, one short phrase saying why. Otherwise an empty string.
+
+Answer only with JSON: {"shot_type": ..., "usable": ..., "reason": ...}`;
+
+const results = [];
+let stopRequested = false;
+// Separate hidden element for frame grabbing, so seeking doesn't fight the visible player.
+const grabber = document.createElement("video");
+grabber.muted = true;
+grabber.preload = "auto";
+
+const base = () => $("url").value.trim().replace(/\/+$/, "");
+const fmt = t => t.toFixed(1) + "s";
+function headers() {
+  const h = { "Content-Type": "application/json" };
+  const k = $("key").value.trim();
+  if (k) h.Authorization = "Bearer " + k;
+  return h;
+}
+function setBusy(busy) {
+  const ready = $("model").value && grabber.src;
+  $("one").disabled = $("all").disabled = !ready || busy;
+  $("stop").disabled = !busy;
+}
+
+$("connect").onclick = async () => {
+  $("status").textContent = "Connecting…";
+  $("status").className = "muted";
+  try {
+    const r = await fetch(base() + "/v1/models", { headers: headers() });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const { data } = await r.json();
+    $("model").replaceChildren(...data.map(m => new Option(m.id, m.id)));
+    $("status").textContent = "Connected";
+    $("status").className = "ok";
+  } catch (e) {
+    $("status").textContent = "Failed: " + e.message + " (is vllm serve running?)";
+    $("status").className = "bad";
+  }
+  setBusy(false);
+};
+$("model").onchange = () => setBusy(false);
+
+$("file").onchange = () => {
+  const f = $("file").files[0];
+  if (!f) return;
+  const u = URL.createObjectURL(f);
+  $("player").src = u;
+  grabber.src = u;
+  setBusy(false);
+};
+
+function ready() {
+  if (grabber.readyState >= 1) return Promise.resolve();
+  return new Promise((res, rej) => {
+    grabber.onloadedmetadata = res;
+    grabber.onerror = () => rej(new Error("This browser can't decode the video (HEVC? try Chrome or Edge)"));
+  });
+}
+function seek(t) {
+  return new Promise(res => { grabber.onseeked = res; grabber.currentTime = t; });
+}
+
+async function grabFrames(start, len) {
+  const n = +$("nframes").value, edge = +$("edge").value;
+  const scale = Math.min(1, edge / Math.max(grabber.videoWidth, grabber.videoHeight));
+  const c = document.createElement("canvas");
+  c.width = Math.round(grabber.videoWidth * scale);
+  c.height = Math.round(grabber.videoHeight * scale);
+  const ctx = c.getContext("2d");
+  const frames = [];
+  for (let i = 0; i < n; i++) {
+    await seek(start + (i + 0.5) * len / n);
+    ctx.drawImage(grabber, 0, 0, c.width, c.height);
+    frames.push(c.toDataURL("image/jpeg", 0.85));
+  }
+  return frames;
+}
+
+async function classify(start) {
+  const len = Math.min(+$("win").value, grabber.duration - start);
+  const frames = await grabFrames(start, len);
+  $("frames").replaceChildren(...frames.map(src => Object.assign(new Image(), { src, alt: "frame" })));
+  const body = {
+    model: $("model").value,
+    temperature: 0,
+    max_tokens: 200,
+    messages: [
+      { role: "system", content: $("system").value },
+      { role: "user", content: [
+        ...frames.map(url => ({ type: "image_url", image_url: { url } })),
+        { type: "text", text: `Classify this window (${len.toFixed(1)} s, ${frames.length} frames in order).` },
+      ] },
+    ],
+    response_format: { type: "json_schema", json_schema: { name: "window", schema: SCHEMA, strict: true } },
+  };
+  const t0 = performance.now();
+  const r = await fetch(base() + "/v1/chat/completions", { method: "POST", headers: headers(), body: JSON.stringify(body) });
+  const seconds = (performance.now() - t0) / 1000;
+  const data = await r.json();
+  $("raw").textContent = JSON.stringify(data, null, 2);
+  const row = { video: $("file").files[0].name, start, end: start + len, seconds,
+                promptTokens: data.usage?.prompt_tokens ?? "", trueShot: "", trueUsable: "" };
+  if (!r.ok) row.error = data.error?.message || data.message || "HTTP " + r.status;
+  else {
+    const text = data.choices[0].message.content;
+    try { Object.assign(row, JSON.parse(text)); } catch { row.error = "Not JSON: " + text; }
+  }
+  results.push(row);
+  render();
+}
+
+async function run(getStarts) {
+  stopRequested = false;
+  setBusy(true);
+  try {
+    await ready();
+    for (const s of getStarts()) {
+      if (stopRequested) break;
+      await classify(s);
+    }
+  } catch (e) {
+    $("raw").textContent = "Error: " + e.message;
+  }
+  setBusy(false);
+}
+$("one").onclick = () => run(() => [Math.max(0, Math.min($("player").currentTime, grabber.duration - +$("win").value))]);
+$("all").onclick = () => run(() => {
+  const w = +$("win").value, starts = [];
+  for (let t = 0; t < grabber.duration - 0.5; t += w) starts.push(t);
+  return starts;
+});
+$("stop").onclick = () => { stopRequested = true; };
+
+function pick(options, value, onchange) {
+  const s = document.createElement("select");
+  s.append(...options.map(o => new Option(o || "–", o)));
+  s.value = value;
+  s.onchange = () => onchange(s.value);
+  return s;
+}
+
+function render() {
+  const tb = $("rows");
+  tb.replaceChildren();
+  for (const r of results) {
+    const tr = tb.insertRow();
+    if (r.error) tr.className = "err";
+    const cell = text => { const td = tr.insertCell(); td.textContent = text; return td; };
+    cell(r.video);
+    const w = cell(`${fmt(r.start)}–${fmt(r.end)}`);
+    if (r.video === $("file").files[0]?.name) {
+      w.className = "jump";
+      w.title = "Jump to this window";
+      w.onclick = () => { $("player").currentTime = r.start; };
+    }
+    cell(r.error ? "error" : r.shot_type);
+    cell(r.error ? "" : r.usable ? "yes" : "no");
+    cell(r.error || r.reason || "");
+    cell(r.seconds.toFixed(2));
+    cell(r.promptTokens);
+    tr.insertCell().append(pick(["", ...SHOTS], r.trueShot, v => { r.trueShot = v; summarize(); }));
+    tr.insertCell().append(pick(["", "yes", "no"], r.trueUsable, v => { r.trueUsable = v; summarize(); }));
+  }
+  summarize();
+}
+
+function summarize() {
+  const ok = results.filter(r => !r.error);
+  const shotLabeled = ok.filter(r => r.trueShot);
+  const usableLabeled = ok.filter(r => r.trueUsable === "yes");
+  const pct = (a, b) => b ? Math.round(100 * a / b) + "%" : "–";
+  const avg = results.length ? (results.reduce((s, r) => s + r.seconds, 0) / results.length).toFixed(2) : "–";
+  $("summary").textContent =
+    `${results.length} windows · ${results.length - ok.length} errors · ` +
+    `shot accuracy ${pct(shotLabeled.filter(r => r.shot_type === r.trueShot).length, shotLabeled.length)} (${shotLabeled.length} labeled) · ` +
+    `usable footage discarded ${pct(usableLabeled.filter(r => !r.usable).length, usableLabeled.length)} (${usableLabeled.length} labeled usable) · ` +
+    `avg ${avg} s/window`;
+}
+
+$("csv").onclick = () => {
+  const cols = ["video", "start", "end", "shot_type", "usable", "reason", "error", "seconds", "promptTokens", "trueShot", "trueUsable"];
+  const esc = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const csv = [cols.join(","), ...results.map(r => cols.map(c => esc(r[c])).join(","))].join("\n");
+  Object.assign(document.createElement("a"), {
+    href: URL.createObjectURL(new Blob([csv], { type: "text/csv" })),
+    download: "shot-results.csv",
+  }).click();
+};
+$("clear").onclick = () => { results.length = 0; render(); };
+
+render();
+$("connect").onclick();
+</script>
+</body>
+</html>
