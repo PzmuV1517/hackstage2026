@@ -58,21 +58,30 @@ def matches(post, challenge, since):
             and bool(published) and datetime.fromisoformat(published.replace("Z", "+00:00")) >= since)
 
 
+def mission_prompt(challenge):
+    """Mission-check prompt in the format vision/README.md recommends: describe the frames, then tag, then decide."""
+    return challenge.get("prompt") or (
+        "You check videos for a mission in a festival app. "
+        f"The mission: {challenge['description']} "
+        "You get 12 frames sampled evenly across one video, each labeled with its time. Answer in this order.\n\n"
+        "reason: go through the frames in order and describe only what you can see that matters for the mission. Do not guess.\n\n"
+        "tags: 0 to 6 short lowercase tags for what you see.\n\n"
+        f"completed: true only if your description shows that {challenge['check']}. If you are unsure, answer false.")
+
+
 def judge(path, challenge):
-    """VLM verdict on the post's frames: (passed, reason). Reuses the classifier's /test with a one-off prompt;
-    its 'festival' field is redefined as 'the challenge is fulfilled'."""
+    """VLM verdict on the video: (passed, reason). The vision API's mission mode (X-Mode: mission) answers
+    {completed, tags, reason} for a prompt that describes the mission."""
     if not VISION_URL:
         return True, "Classifier not running: accepted without a visual check."
-    prompt = (f"You check one TikTok video for a festival challenge: \"{challenge['title']}\". "
-              f"The challenge is fulfilled only if {challenge['check']}. "
-              "Write a short reason first, then tag what you see. "
-              "festival: true if the challenge is fulfilled in the video, false otherwise. "
-              "usable: true unless most frames are black, covered or too blurry to recognise anything.")
     req = urllib.request.Request(VISION_URL + "/test", Path(path).read_bytes(),
-                                 {"Content-Type": "application/octet-stream", "X-Prompt": urllib.parse.quote(prompt)})
+                                 {"Content-Type": "application/octet-stream", "X-Mode": "mission",
+                                  "X-Prompt": urllib.parse.quote(mission_prompt(challenge))})
     with urllib.request.urlopen(req, timeout=300) as r:
         v = json.load(r)
-    return bool(v["festival"] and v["usable"]), v["reason"]
+    if "error" in v:
+        raise RuntimeError(v["error"])
+    return bool(v["completed"]), v["reason"]
 
 
 def media_file(post, tmp):
