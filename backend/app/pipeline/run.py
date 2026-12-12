@@ -16,6 +16,16 @@ from app.pipeline.sync import sync_segments
 log = logging.getLogger("pipeline")
 
 
+def make_preview(src, out):
+    """720p (short side) 30fps H.264 + AAC, faststart: plays everywhere and streams to many phones at once."""
+    return subprocess.run([
+        "ffmpeg", "-y", "-loglevel", "error", "-i", src,
+        "-vf", "scale='if(gt(iw,ih),-2,720)':'if(gt(iw,ih),720,-2)',fps=30",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "26", "-maxrate", "2500k", "-bufsize", "5000k", "-pix_fmt", "yuv420p",
+        "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart", out,
+    ]).returncode == 0
+
+
 def reject(video_id, reason):
     q("UPDATE videos SET status = 'rejected', reject_reason = %s WHERE id = %s", reason, video_id)
 
@@ -55,9 +65,10 @@ def process_video(video_id, path):
         for s in segments:
             q("INSERT INTO segments VALUES (%s, %s, %s, %s, %s)", video_id, s["songPlayId"], s["songStartS"], s["videoStartS"], s["durationS"])
 
-        # Mission only counts if filmed inside its zone and time window
-        q("""UPDATE videos v SET mission_id = NULL WHERE id = %s AND NOT EXISTS (SELECT 1 FROM missions m WHERE m.id = v.mission_id
-             AND (v.x - m.x) ^ 2 + (v.y - m.y) ^ 2 <= m.radius ^ 2 AND v.captured_at BETWEEN m.starts_at AND m.ends_at)""", video_id)
+        preview = path.with_suffix(".preview.mp4")
+        if make_preview(path, preview):
+            storage.put(preview, f"previews/{video_id}.mp4")
+            q("UPDATE videos SET preview_key = %s WHERE id = %s", f"previews/{video_id}.mp4", video_id)
         q("UPDATE videos SET status = 'accepted' WHERE id = %s", video_id)
     except Exception:
         log.exception("processing %s failed", video_id)
@@ -65,6 +76,7 @@ def process_video(video_id, path):
     finally:
         path.unlink(missing_ok=True)
         path.with_suffix(".jpg").unlink(missing_ok=True)
+        path.with_suffix(".preview.mp4").unlink(missing_ok=True)
 
 
 def process_clip(clip_id, song_play_id):

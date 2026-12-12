@@ -16,6 +16,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from app import storage
 from app.db import one, q
 from app.festival import FESTIVAL, PERFORMANCES, SONG_PLAYS, SONGS_DIR, song_play
+from app.pipeline.missions import missions_for_user
 from app.pipeline.run import process_clip, process_video
 
 app = FastAPI(title="hackstage2026 API")
@@ -54,7 +55,7 @@ def video_out(r):
     return {
         "id": r["id"], "userId": r["user_id"], "username": r["username"], "status": r["status"], "rejectReason": r["reject_reason"],
         "uploadedAt": r["uploaded_at"], "capturedAt": r["captured_at"], "durationS": r["duration_s"],
-        "url": storage.url(r["storage_key"]), "thumbnailUrl": storage.url(r["thumb_key"]),
+        "url": storage.url(r["preview_key"] or r["storage_key"]), "thumbnailUrl": storage.url(r["thumb_key"]),
         "location": r["x"] is not None and {"x": r["x"], "y": r["y"], "source": r["location_source"]} or None,
         "segments": r["segments"], "missionId": r["mission_id"],
     }
@@ -123,8 +124,8 @@ def activity(start: datetime = Query(alias="from"), to: datetime = Query(), buck
 @app.post("/api/videos", status_code=202)
 def upload_video(bg: BackgroundTasks, file: UploadFile, missionId: str | None = Form(None), x_user_id: str = Header()):
     user = user_from(x_user_id)
-    if missionId:
-        need(one("SELECT 1 FROM missions WHERE id = %s", missionId), "unknown missionId")
+    if missionId and len(missionId) > 100:
+        raise HTTPException(400, "missionId too long")
     if not (file.content_type or "").startswith("video/"):
         raise HTTPException(415, "file must be a video")
     ext = os.path.splitext(file.filename or "")[1].lower() or ".mp4"
@@ -177,7 +178,7 @@ def moderate_video(id: str, body: Moderation):
 @app.get("/api/song-plays/{id}/multicam")
 def multicam(id: str):
     sp = need(song_play(id))
-    rows = q("""SELECT v.id, u.username, v.storage_key, v.x, v.y, s.song_start_s, s.video_start_s, s.duration_s
+    rows = q("""SELECT v.id, u.username, COALESCE(v.preview_key, v.storage_key) AS storage_key, v.x, v.y, s.song_start_s, s.video_start_s, s.duration_s
                 FROM segments s JOIN videos v ON v.id = s.video_id JOIN users u ON u.id = v.user_id
                 WHERE s.song_play_id = %s AND v.status = 'accepted' ORDER BY s.song_start_s""", id)
     return {"songPlay": sp, "cameras": [
@@ -186,11 +187,12 @@ def multicam(id: str):
 
 
 @app.get("/api/missions")
-def missions(userId: str | None = None):
-    rows = q("""SELECT m.*, EXISTS (SELECT 1 FROM videos v WHERE v.mission_id = m.id AND v.user_id = %s AND v.status = 'accepted') AS completed
-                FROM missions m ORDER BY m.starts_at""", userId)
-    return {"items": [{"id": r["id"], "title": r["title"], "x": r["x"], "y": r["y"], "radius": r["radius"],
-                       "startsAt": r["starts_at"], "endsAt": r["ends_at"], "completed": r["completed"]} for r in rows]}
+def missions(userId: str = ""):
+    rows = q(VIDEO_SQL + " WHERE v.status = 'accepted'")
+    videos = [{"id": r["id"], "userId": r["user_id"], "status": r["status"], "durationS": r["duration_s"], "segments": r["segments"],
+               "capturedAt": r["captured_at"] and r["captured_at"].isoformat(),
+               "location": r["x"] is not None and {"x": r["x"], "y": r["y"]} or None} for r in rows]
+    return {"items": missions_for_user(userId, FESTIVAL, PERFORMANCES, videos)}
 
 
 class NewClip(BaseModel):

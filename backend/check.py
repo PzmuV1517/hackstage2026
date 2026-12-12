@@ -50,12 +50,12 @@ assert call("POST", "/users", {"username": "check_bot"})["id"] == user["id"], "s
 check(f"/users/{user['id']}", "user.json")
 check("/festival", "festival.json")
 sp = check("/performances", "performances.json")["items"][0]["setlist"][0]["id"]
-check("/missions?userId=" + user["id"], "missions.json")
+ms = check("/missions?userId=" + user["id"], "missions.json")["items"]
 
 with tempfile.TemporaryDirectory() as tmp:
     mp4 = f"{tmp}/t.mp4"
     subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=duration=3:size=320x240:rate=10", mp4], check=True)
-    raw, h = multipart({"missionId": "m_1"}, mp4)
+    raw, h = multipart({"missionId": ms[0]["id"]} if ms else {}, mp4)
     v = check("/videos", "video-processing.json", method="POST", raw=raw, headers={**h, "X-User-Id": user["id"]})
 for _ in range(60):
     v = call("GET", f"/videos/{v['id']}")
@@ -69,6 +69,7 @@ check("/videos?limit=5", "videos.json")
 check("/map?at=2026-07-10T23:38:00%2B03:00&windowS=300", "map.json")
 check("/activity?from=2026-07-10T23:30:00%2B03:00&to=2026-07-11T00:00:00%2B03:00&bucketS=60", "activity.json")
 check(f"/song-plays/{sp}/multicam", "multicam.json")
+check("/missions?userId=" + user["id"], "missions.json")
 check("/dashboard", "dashboard.json")
 c = check("/clips", "clip-rendering.json", method="POST", body={"songPlayId": sp}, headers={"X-User-Id": user["id"]})
 for _ in range(60):
