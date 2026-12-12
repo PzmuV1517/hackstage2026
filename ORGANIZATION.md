@@ -45,9 +45,10 @@ frontend/            Expo project (created by FE1 in hour 0)
   app/organizer/     organizer dashboard: web
   src/api.ts         fetch wrapper; USE_MOCKS=true returns contract/mocks
   src/map/  src/player/
-backend/             FastAPI project (created by BE1 in hour 0)
-  app/main.py  api/  db.py  models.py  storage.py
+backend/             FastAPI project — see backend/README.md to run it
+  app/main.py db.py storage.py festival.py festival.json   (BE1)
   app/pipeline/      run.py (BE1) · metadata.py apriltag.py filter.py missions.py (BE3) · sync.py clips.py (BE2)
+  data/songs/        studio tracks <songPlayId>.mp3 (gitignored, share them outside git)
 AGENTS.md / CLAUDE.md   rules for AI assistants
 ```
 
@@ -57,7 +58,7 @@ AGENTS.md / CLAUDE.md   rules for AI assistants
 2. `frontend/src/api.ts` has one function per endpoint. With `USE_MOCKS = true` they return the mock JSON. Flipping it to `false` makes them call `EXPO_PUBLIC_API_URL`.
 3. Metro needs to see `../contract`, so FE1 adds it to `watchFolders` in `metro.config.js`.
 4. Mock media URLs point to public sample videos/audio, so the player can be built before we have real Beach, Please! files.
-5. BE1's first goal is a FastAPI server that returns the mocks from every route. After that, each route switches to real data one at a time without the frontend noticing.
+5. The real backend implements every route already; `backend/check.py` verifies its responses match `contract/mocks/`. Until BE2/BE3 replace their stubs, every upload is placed at the same spot and synced to `sp_1`.
 
 ## Backend: internal interfaces (so the 3 BE people don't block each other)
 
@@ -71,15 +72,17 @@ def read_metadata(path) -> dict | None
 def locate_by_apriltag(path) -> tuple[float, float] | None   # (lat, lng) of the tag's known position
 # BE3: filter.py (VLA chosen later; the stub returns (True, None))
 def is_festival_footage(path) -> tuple[bool, str | None]
-# BE3
-def to_map_xy(lat, lng) -> tuple[float, float]               # 0..1 within the festival bounds
 # BE2: sync.py
 def sync_segments(path, captured_at) -> list[dict]            # Segment dicts, see contract/types.ts
 # BE2: clips.py
-def render_clip(song_play, segments_by_video) -> str          # path to the rendered mp4
+def render_clip(song_play, segments_by_video, out_path) -> None  # writes the mp4 to out_path
+#   song_play has "audioPath" (studio mp3); segments_by_video = {local_video_path: [Segment, ...]}
 ```
 
-Rejection order in `run.py`: no metadata and no AprilTag → `missing_metadata` · outside bounds/dates → `outside_festival` · filter says no → `not_festival` · no segments → `no_song_match`.
+Stubs with these exact signatures are already in `backend/app/pipeline/`. Replace the body, keep the signature.
+Festival data (bounds, stages, setlists, song start times) is in `backend/app/festival.json`. Read it through `app.festival` (`SONG_PLAYS`, `FESTIVAL`, `to_map_xy`, `inside`).
+
+Rejection order in `run.py`: no metadata and no AprilTag → `missing_metadata` · outside bounds/dates → `outside_festival` · filter says no → `not_festival` · same time+place as an accepted video → `duplicate` · no segments → `no_song_match`.
 
 ### Metadata parsing rules (BE3, be strict)
 

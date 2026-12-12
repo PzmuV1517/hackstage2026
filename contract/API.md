@@ -53,6 +53,7 @@ POST /api/videos ──► processing ──► accepted
 | `no_song_match` | Couldn't sync it to any song in the setlist |
 | `duplicate` | Already uploaded |
 | `moderated` | Rejected by an organizer |
+| `processing_failed` | Something crashed on our side. The user can try uploading again |
 
 `location.source` is `"metadata"` (normal case) or `"apriltag"` (emergency fallback).
 

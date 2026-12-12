@@ -1,0 +1,36 @@
+"""Bulk-upload a folder of demo videos through the real pipeline:
+python3 seed.py <folder> [username] [api]   e.g. python3 seed.py ~/beachplease2025 demo http://localhost:8000
+Prints each video's final status so you can see which files lack metadata."""
+import json
+import mimetypes
+import sys
+import time
+import urllib.request
+import uuid
+from collections import Counter
+from pathlib import Path
+
+folder, user, api = Path(sys.argv[1]), (sys.argv[2:3] or ["demo"])[0], (sys.argv[3:4] or ["http://localhost:8000"])[0] + "/api"
+
+
+def call(path, data=None, headers={}):
+    with urllib.request.urlopen(urllib.request.Request(api + path, data, headers)) as r:
+        return json.load(r)
+
+
+uid = call("/users", json.dumps({"username": user}).encode(), {"Content-Type": "application/json"})["id"]
+ids = {}
+for f in sorted(p for p in folder.iterdir() if (mimetypes.guess_type(p)[0] or "").startswith("video/")):
+    b = uuid.uuid4().hex
+    body = (f'--{b}\r\nContent-Disposition: form-data; name="file"; filename="{f.name}"\r\nContent-Type: {mimetypes.guess_type(f)[0]}\r\n\r\n'.encode()
+            + f.read_bytes() + f"\r\n--{b}--\r\n".encode())
+    ids[call("/videos", body, {"Content-Type": f"multipart/form-data; boundary={b}", "X-User-Id": uid})["id"]] = f.name
+    print("uploaded", f.name)
+
+results = Counter()
+for vid, name in ids.items():
+    while (v := call(f"/videos/{vid}"))["status"] == "processing":
+        time.sleep(1)
+    results[v["rejectReason"] or v["status"]] += 1
+    print(f"{v['status']:9} {v['rejectReason'] or '':17} {name}")
+print(dict(results))

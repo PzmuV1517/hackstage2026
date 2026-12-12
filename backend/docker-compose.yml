@@ -1,0 +1,45 @@
+# docker compose up --build   → API on :8000, SeaweedFS S3 on :8333, Postgres+PostGIS on :5432
+# For the hosted DB: set DATABASE_URL in .env and run `docker compose up --build api seaweedfs`.
+services:
+  db:
+    image: postgis/postgis:16-3.4
+    platform: linux/amd64  # no arm64 build; runs under emulation on Apple Silicon
+    environment: { POSTGRES_USER: hack, POSTGRES_PASSWORD: hack, POSTGRES_DB: hack }
+    ports: ["5432:5432"]
+    volumes:
+      - db:/var/lib/postgresql/data
+      - ./schema.sql:/docker-entrypoint-initdb.d/schema.sql:ro
+    healthcheck: { test: pg_isready -U hack, interval: 2s, retries: 30 }
+
+  seaweedfs:
+    image: chrislusf/seaweedfs
+    command: server -dir=/data -s3 -ip.bind=0.0.0.0
+    ports: ["8333:8333"]
+    volumes: [weed:/data]
+
+  api:
+    build: .
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+    ports: ["8000:8000"]
+    env_file: [{ path: .env, required: false }]
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql://hack:hack@db:5432/hack}
+      S3_ENDPOINT: ${S3_ENDPOINT:-http://seaweedfs:8333}
+      S3_PUBLIC_ENDPOINT: ${S3_PUBLIC_ENDPOINT:-http://localhost:8333}
+      PUBLIC_API_URL: ${PUBLIC_API_URL:-http://localhost:8000}
+    volumes: [.:/app]
+    depends_on:
+      db: { condition: service_healthy }
+      seaweedfs: { condition: service_started }
+
+  # Public access via Cloudflare: `docker compose --profile tunnel up -d` with TUNNEL_TOKEN in .env.
+  # In the Cloudflare dashboard route api.<domain> -> http://api:8000 and media.<domain> -> http://seaweedfs:8333,
+  # then set PUBLIC_API_URL / S3_PUBLIC_ENDPOINT in .env to those https URLs.
+  tunnel:
+    image: cloudflare/cloudflared
+    command: tunnel --no-autoupdate run
+    environment: { TUNNEL_TOKEN: "${TUNNEL_TOKEN:-}" }
+    profiles: [tunnel]
+    depends_on: [api, seaweedfs]
+
+volumes: { db: {}, weed: {} }
