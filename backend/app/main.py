@@ -329,6 +329,13 @@ def put_vision_settings(body: VisionSettings):
 APP_URL = os.environ.get("APP_URL", "http://localhost:8081").rstrip("/")
 
 
+@app.on_event("startup")
+def release_interrupted_checks():
+    # Checks run as background tasks in this process: a restart kills them mid-way. Let the user tap again.
+    q("""UPDATE claims SET status = 'not_found', reason = 'The check was interrupted. Tap “I posted it” again.'
+         WHERE status = 'checking'""")
+
+
 def challenge_out(c, claim):
     return {"id": c["id"], "title": c["title"], "description": c["description"], "brand": c["brand"],
             "hashtags": c["hashtags"], "points": c["points"],
