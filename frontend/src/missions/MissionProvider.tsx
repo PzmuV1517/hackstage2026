@@ -74,9 +74,9 @@ function useFeed() {
     if (USE_MOCKS) setList(old => old && { ...old, tiktok: { connected, username: null } });
   }
 
-  const items = useMemo(() => [
-    ...(local.items ?? []).map(site => localObjective(site, active?.id)),
+  const items = useMemo(() => [ // TikTok challenges first, in the server's order: the first one is the featured mission
     ...(list?.items ?? []).map(socialObjective),
+    ...(local.items ?? []).map(site => localObjective(site, active?.id)),
   ], [local.items, active?.id, list]);
 
   return { items, list, local, error, signedOut, account, refresh, update, previewLink,
