@@ -56,7 +56,8 @@ export function Requirements({ item, short = false }: { item: Objective; short?:
   const site = item.kind === 'location' ? item.site : undefined;
   const tags = item.kind === 'tiktok' ? item.challenge.hashtags : [];
   const window = site?.mission;
-  const instructions = site ? [item.description, 'Use the original video with its recording time and location intact.'] :
+  const instructions = item.kind === 'preview' ? item.steps :
+    site ? [item.description, 'Use the original video with its recording time and location intact.'] :
     [item.description, short ? 'Choose the same video you posted on TikTok.' :
       'Post on TikTok from your linked account' + (tags.length ? ' with all the hashtags below.' : '.'),
     ...(short ? [] : ['Return here and submit the original video for verification.'])];
@@ -76,7 +77,7 @@ export function Requirements({ item, short = false }: { item: Objective; short?:
       </View>
     </View>}
     {short ? !!tags.length && <Label selectable style={[styles.body, { color: color.vip }]}>{tags.join(' ')}</Label> :
-      <Hashtags tags={tags} />}
+      !!tags.length && <Hashtags tags={tags} />}
   </View>;
 }
 
@@ -85,6 +86,7 @@ function Actions({ item }: { item: Objective }) {
   const [error, setError] = useState('');
   const params = paramsFor(item);
   const submit = () => router.push({ pathname: '/missions/submit', params });
+  if (item.kind === 'preview') return <DemoNote>Coming soon. This mission completes automatically once it launches.</DemoNote>;
   if (item.kind === 'location') {
     const { status, estimate, mission } = item.site;
     if (mission.completed) return <View style={ui.row}><CheckCircle2 size={20} color={color.accent} />

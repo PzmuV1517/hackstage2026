@@ -15,8 +15,8 @@ type Props = { item: Objective };
 
 export function MissionCover({ item, expanded, featured }: Props & { expanded?: boolean; featured?: boolean }) {
   const challenge = item.kind === 'tiktok' ? item.challenge : undefined;
-  const reward = challenge?.claim?.status === 'passed' ? challenge.claim.points : challenge?.points;
-  const badge = featured ? 'FEATURED' : challenge?.brand ? 'SPONSORED' : challenge ? 'TIKTOK' : 'ON SITE';
+  const reward = item.kind === 'preview' ? item.reward : challenge?.claim?.status === 'passed' ? challenge.claim.points : challenge?.points;
+  const badge = featured ? 'FEATURED' : item.kind === 'preview' ? item.badge : challenge?.brand ? 'SPONSORED' : challenge ? 'TIKTOK' : 'ON SITE';
   return <View style={{ width: '100%', aspectRatio: expanded ? 1.86 : featured ? 2.4 : 2.9, backgroundColor: '#17101e' }}>
     <Image source={item.image} style={styles.image} />
     <View style={[ui.between, { padding: 13 }]}>
@@ -45,8 +45,9 @@ export function Metadata({ item }: Props) {
       <Label style={[styles.tag, { fontSize: 12, color: tint }]}>{item.status}</Label>
     </View>
     <View style={[ui.row, { gap: 5, maxWidth: '100%' }]}>
-      {site ? <MapPin size={14} color={color.silver} /> : <TikTokMark size={14} />}
-      <Label style={[styles.small, { flexShrink: 1, color: color.silver }]}>{site ? site.location : brand ? 'TikTok · ' + brand : 'TikTok'}</Label>
+      {site || item.kind === 'preview' ? <MapPin size={14} color={color.silver} /> : <TikTokMark size={14} />}
+      <Label style={[styles.small, { flexShrink: 1, color: color.silver }]}>{site ? site.location : item.kind === 'preview' ? item.where :
+        brand ? 'TikTok · ' + brand : 'TikTok'}</Label>
     </View>
     {estimate && <View style={[ui.row, { gap: 4 }]}>
       <PersonWalking size={15} color={color.silver} />
