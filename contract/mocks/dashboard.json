@@ -1,0 +1,13 @@
+{
+  "videos": { "total": 128, "processing": 6, "accepted": 97, "rejected": 25 },
+  "rejectReasons": { "missing_metadata": 14, "outside_festival": 3, "not_festival": 5, "no_song_match": 2, "duplicate": 1, "moderated": 0 },
+  "locationSources": { "metadata": 89, "apriltag": 8 },
+  "songPlays": [
+    { "songPlayId": "sp_1", "title": "Song One", "artist": "Headliner A", "cameras": 23 },
+    { "songPlayId": "sp_2", "title": "Song Two", "artist": "Headliner A", "cameras": 17 }
+  ],
+  "topMoments": [
+    { "at": "2025-07-10T22:06:00+03:00", "count": 16, "songPlayId": "sp_1" },
+    { "at": "2025-07-10T22:11:00+03:00", "count": 11, "songPlayId": "sp_2" }
+  ]
+}

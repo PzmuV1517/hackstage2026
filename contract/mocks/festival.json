@@ -1,0 +1,16 @@
+{
+  "name": "Beach, Please! 2025",
+  "startsAt": "2025-07-09T16:00:00+03:00",
+  "endsAt": "2025-07-14T06:00:00+03:00",
+  "bounds": { "north": 43.9540, "south": 43.9470, "east": 28.6420, "west": 28.6320 },
+  "stages": [
+    { "id": "st_main", "name": "Main Stage", "x": 0.5, "y": 0.15 },
+    { "id": "st_2", "name": "Second Stage", "x": 0.85, "y": 0.6 }
+  ],
+  "places": [
+    { "id": "pl_coke", "name": "Coca-Cola stand", "kind": "sponsor", "x": 0.2, "y": 0.55 },
+    { "id": "pl_food", "name": "Food court", "kind": "food", "x": 0.35, "y": 0.8 },
+    { "id": "pl_vip", "name": "VIP deck", "kind": "vip", "x": 0.75, "y": 0.25 },
+    { "id": "pl_gate", "name": "Main entrance", "kind": "entrance", "x": 0.5, "y": 0.95 }
+  ]
+}

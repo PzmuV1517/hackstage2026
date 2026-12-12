@@ -1,0 +1,9 @@
+{
+  "id": "v_8", "userId": "u_1", "username": "ana",
+  "status": "rejected", "rejectReason": "missing_metadata",
+  "uploadedAt": "2025-07-11T10:00:00+03:00", "capturedAt": null,
+  "durationS": 48.2, "url": "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4", "thumbnailUrl": "https://picsum.photos/seed/v_8/320/180",
+  "location": null,
+  "segments": [],
+  "missionId": null
+}

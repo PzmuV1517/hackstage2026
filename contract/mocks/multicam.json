@@ -1,0 +1,8 @@
+{
+  "songPlay": { "id": "sp_1", "performanceId": "pf_1", "title": "Song One", "artist": "Headliner A", "startsAt": "2025-07-10T22:05:00+03:00", "durationS": 212, "audioUrl": "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3" },
+  "cameras": [
+    { "videoId": "v_1", "username": "ana", "url": "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4", "x": 0.48, "y": 0.3, "songStartS": 0, "videoStartS": 3.5, "durationS": 90 },
+    { "videoId": "v_2", "username": "mihai", "url": "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ElephantsDream.mp4", "x": 0.3, "y": 0.4, "songStartS": 15, "videoStartS": 0, "durationS": 120 },
+    { "videoId": "v_3", "username": "ioana", "url": "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/TearsOfSteel.mp4", "x": 0.7, "y": 0.28, "songStartS": 60, "videoStartS": 10, "durationS": 140 }
+  ]
+}

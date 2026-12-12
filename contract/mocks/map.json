@@ -1,0 +1,10 @@
+{
+  "at": "2025-07-10T22:06:00+03:00",
+  "windowS": 300,
+  "videos": [
+    { "videoId": "v_1", "x": 0.48, "y": 0.3, "thumbnailUrl": "https://picsum.photos/seed/v1/320/180", "songPlayId": "sp_1" },
+    { "videoId": "v_2", "x": 0.3, "y": 0.4, "thumbnailUrl": "https://picsum.photos/seed/v2/320/180", "songPlayId": "sp_1" },
+    { "videoId": "v_3", "x": 0.7, "y": 0.28, "thumbnailUrl": "https://picsum.photos/seed/v3/320/180", "songPlayId": "sp_1" },
+    { "videoId": "v_4", "x": 0.52, "y": 0.33, "thumbnailUrl": "https://picsum.photos/seed/v4/320/180", "songPlayId": null }
+  ]
+}

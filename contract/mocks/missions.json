@@ -1,0 +1,6 @@
+{
+  "items": [
+    { "id": "m_1", "title": "Film the crowd from the Coca-Cola stand", "x": 0.2, "y": 0.55, "radius": 0.05, "startsAt": "2025-07-10T22:00:00+03:00", "endsAt": "2025-07-10T23:30:00+03:00", "completed": false },
+    { "id": "m_2", "title": "Record the next chorus from the left side of the stage", "x": 0.3, "y": 0.25, "radius": 0.06, "startsAt": "2025-07-10T22:00:00+03:00", "endsAt": "2025-07-10T22:30:00+03:00", "completed": true }
+  ]
+}

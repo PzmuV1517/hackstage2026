@@ -1,0 +1,120 @@
+// Mirrors contract/API.md. Backend keeps matching Pydantic models.
+
+export type ISODate = string;
+
+export interface User {
+  id: string;
+  username: string;
+  createdAt: ISODate;
+}
+
+export interface Festival {
+  name: string;
+  startsAt: ISODate;
+  endsAt: ISODate;
+  bounds: { north: number; south: number; east: number; west: number }; // GPS, for reference only
+  stages: { id: string; name: string; x: number; y: number }[];
+  places: { id: string; name: string; kind: "sponsor" | "food" | "entrance" | "vip" | "other"; x: number; y: number }[];
+}
+
+export interface SongPlay {
+  id: string;
+  performanceId: string;
+  title: string;
+  artist: string;
+  startsAt: ISODate; // when it started at the festival
+  durationS: number;
+  audioUrl: string; // studio recording = master track
+}
+
+export interface Performance {
+  id: string;
+  stageId: string;
+  artist: string;
+  startsAt: ISODate;
+  endsAt: ISODate;
+  setlist: SongPlay[];
+}
+
+export interface Segment {
+  songPlayId: string;
+  songStartS: number; // where this segment starts in the song
+  videoStartS: number; // where it starts in the video file
+  durationS: number;
+}
+
+export type VideoStatus = "processing" | "accepted" | "rejected";
+export type RejectReason =
+  | "missing_metadata"
+  | "outside_festival"
+  | "not_festival"
+  | "no_song_match"
+  | "duplicate"
+  | "moderated";
+
+export interface Video {
+  id: string;
+  userId: string;
+  username: string;
+  status: VideoStatus;
+  rejectReason: RejectReason | null;
+  uploadedAt: ISODate;
+  capturedAt: ISODate | null;
+  durationS: number | null;
+  url: string;
+  thumbnailUrl: string | null;
+  location: { x: number; y: number; source: "metadata" | "apriltag" } | null;
+  segments: Segment[];
+  missionId: string | null;
+}
+
+export interface MapSnapshot {
+  at: ISODate;
+  windowS: number;
+  videos: { videoId: string; x: number; y: number; thumbnailUrl: string | null; songPlayId: string | null }[];
+}
+
+export interface ActivityBucket {
+  at: ISODate; // bucket start
+  count: number; // accepted videos recorded in this bucket
+}
+
+export interface Multicam {
+  songPlay: SongPlay;
+  cameras: {
+    videoId: string;
+    username: string;
+    url: string;
+    x: number;
+    y: number;
+    songStartS: number;
+    videoStartS: number;
+    durationS: number;
+  }[];
+}
+
+export interface Mission {
+  id: string;
+  title: string; // "Film the crowd from the Coca-Cola stand"
+  x: number;
+  y: number;
+  radius: number; // in map units (0..1)
+  startsAt: ISODate;
+  endsAt: ISODate;
+  completed: boolean; // for the userId in the query
+}
+
+export interface Clip {
+  id: string;
+  songPlayId: string;
+  status: "rendering" | "ready" | "failed";
+  url: string | null;
+}
+
+export interface Dashboard {
+  videos: { total: number; processing: number; accepted: number; rejected: number };
+  rejectReasons: Record<RejectReason, number>;
+  locationSources: { metadata: number; apriltag: number };
+  songPlays: { songPlayId: string; title: string; artist: string; cameras: number }[];
+  topMoments: { at: ISODate; count: number; songPlayId: string | null }[];
+}

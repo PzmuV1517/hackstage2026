@@ -1,0 +1,12 @@
+{
+  "items": [
+    {
+      "id": "pf_1", "stageId": "st_main", "artist": "Headliner A",
+      "startsAt": "2025-07-10T22:00:00+03:00", "endsAt": "2025-07-10T23:30:00+03:00",
+      "setlist": [
+        { "id": "sp_1", "performanceId": "pf_1", "title": "Song One", "artist": "Headliner A", "startsAt": "2025-07-10T22:05:00+03:00", "durationS": 212, "audioUrl": "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3" },
+        { "id": "sp_2", "performanceId": "pf_1", "title": "Song Two", "artist": "Headliner A", "startsAt": "2025-07-10T22:09:30+03:00", "durationS": 185, "audioUrl": "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3" }
+      ]
+    }
+  ]
+}
