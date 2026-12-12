@@ -5,7 +5,7 @@ import { Button, Label } from '../components/UI';
 import { color, fonts, radius, space, ui } from '../theme';
 
 export function Screen({ title, children, action }: { title: string; children: ReactNode; action?: ReactNode }) {
-  return <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
+  return <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={styles.content}>
     <View style={ui.between}>
       <Label accessibilityRole="header" style={ui.title}>{title}</Label>
       {action}

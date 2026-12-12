@@ -5,7 +5,15 @@
     "scheme": "crowdly",
     "version": "0.1.0",
     "userInterfaceStyle": "dark",
-    "plugins": ["expo-router"],
+    "plugins": [
+      "expo-router",
+      ["expo-location", {
+        "locationWhenInUsePermission": "Crowdly uses your location while the festival map is open to guide you to a mission.",
+        "locationAlwaysAndWhenInUsePermission": false,
+        "locationAlwaysPermission": false,
+        "motionUsagePermission": false
+      }]
+    ],
     "web": { "bundler": "metro" }
   }
 }

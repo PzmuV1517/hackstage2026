@@ -13,25 +13,30 @@ Changes go through a PR that touches only `contract/` and is approved by 1 FE + 
 - **Media URLs** (`url`, `thumbnailUrl`, `audioUrl`) are absolute. Use them as-is.
 - Errors: HTTP status + `{ "error": "message" }`.
 - Lists: `{ "items": [...] }`.
-- **Identity (temporary, see TODO auth):** write requests send the header `X-User-Id: <user id>`. There is no password and no token.
+- **Sessions** last 30 days. Native apps send `Authorization: Bearer <token>`. Browsers send `X-Crowdly-Client: web` and include credentials for session requests and protected routes. The API sets an HttpOnly cookie and returns `token: null` for browsers. Use HTTPS in deployment and list the web origin in `CORS_ORIGINS`.
+- `Profile` includes the signed-in user's private email, name and birthday. Public `User` responses contain only id, username and creation time. Passwords and session tokens are never part of a profile.
+- Sign-up requires an email, a username (1–32 letters, numbers, underscores, dots or hyphens), a name (1–100 characters), a birthday (`YYYY-MM-DD`, no future dates) and a password (8–128 characters). Email and username are unique ignoring case. Legacy username-only records are reserved and cannot sign in.
 
 ## Endpoints
 
 | Method | Path | Body / query | Returns | Mock |
 |---|---|---|---|---|
-| POST | `/api/users` | `{ "username": "ana" }` | `User` (201). If the username exists, returns the existing user (200) | `user.json` |
+| POST | `/api/users` | `SignUp` | `Session` (201), duplicate email or username (409) | `session.json` |
+| POST | `/api/sessions` | `SignIn` with email or username in `identifier` | `Session` (200), invalid credentials (401) | `session.json` |
+| GET | `/api/sessions/current` | session required | `Profile` (200), invalid or expired session (401) | `profile.json` |
+| DELETE | `/api/sessions/current` | current session | Revoke this session and clear the browser cookie (204) | no body |
 | GET | `/api/users/{id}` | – | `User` | `user.json` |
-| GET | `/api/users/{id}/videos` | – | `{ items: Video[] }`, newest first | `user-videos.json` |
+| GET | `/api/users/{id}/videos` | owner's session required | `{ items: Video[] }`, newest first | `user-videos.json` |
 | GET | `/api/festival` | – | `Festival` (bounds, stages, places) | `festival.json` |
 | GET | `/api/performances` | – | `{ items: Performance[] }` with setlists | `performances.json` |
 | GET | `/api/map` | `?at=<ISO>&windowS=300` | `MapSnapshot`: accepted videos recorded in `[at - windowS/2, at + windowS/2]` | `map.json` |
 | GET | `/api/activity` | `?from=<ISO>&to=<ISO>&bucketS=60` | `{ items: ActivityBucket[] }` (timeline histogram + dashboard chart) | `activity.json` |
-| POST | `/api/videos` | multipart: `file` (original video), optional `missionId`; header `X-User-Id` | `Video` with `status: "processing"` (202) | `video-processing.json` |
+| POST | `/api/videos` | multipart: `file` (original video), optional `missionId`; session required | `Video` with `status: "processing"` (202) | `video-processing.json` |
 | GET | `/api/videos/{id}` | – | `Video`. Poll every 3 s while `processing` | `video-accepted.json`, `video-rejected.json` |
 | GET | `/api/song-plays/{id}/multicam` | – | `Multicam` | `multicam.json` |
 | GET | `/api/missions` | `?userId=<id>` | `{ items: Mission[] }` | `missions.json` |
-| POST | `/api/clips` | `{ "songPlayId": "..." }`; header `X-User-Id` | `Clip` with `status: "rendering"` (202) | `clip-rendering.json` |
-| GET | `/api/clips/{id}` | – | `Clip`. Poll every 3 s while `rendering` | `clip-ready.json` |
+| POST | `/api/clips` | `{ "songPlayId": "..." }`; session required | `Clip` with `status: "rendering"` (202) | `clip-rendering.json` |
+| GET | `/api/clips/{id}` | owner's session required | `Clip`. Poll every 3 s while `rendering` | `clip-ready.json` |
 | GET | `/api/dashboard` | – | `Dashboard` (organizer) | `dashboard.json` |
 | GET | `/api/videos` | `?status=&songPlayId=&limit=50` | `{ items: Video[] }` (organizer table) | `videos.json` |
 | PATCH | `/api/videos/{id}` | `{ "status": "accepted" \| "rejected" }` | `Video` (organizer override) | `video-accepted.json` |
@@ -84,4 +89,4 @@ The backend needs the **original file with metadata** (creation time + GPS).
 ## Not in the API yet
 
 - Points: mission point values are random 1–100 generated on the page (`Math.random`). The backend does not store points yet.
-- Auth: see TODO in `ORGANIZATION.md`.
+- Organizer roles and access control for organizer endpoints.

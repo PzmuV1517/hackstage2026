@@ -11,9 +11,9 @@ export function Label({ style, ...props }: TextProps) {
     style, !loaded && { fontFamily: undefined }]} />;
 }
 
-export function Wordmark({ compact = false }) {
+export function Wordmark({ compact = false, textOnly = false }) {
   return <View style={[ui.row, { gap: 5 }]} accessibilityLabel="Crowdly. One moment. Every angle.">
-    <AudioLines size={compact ? 23 : 30} strokeWidth={3} color={color.accent} />
+    {!textOnly && <AudioLines size={compact ? 23 : 30} strokeWidth={3} color={color.accent} />}
     <Label style={[ui.title, { fontSize: compact ? 24 : 32, letterSpacing: -1.8 }]}>crowdly<Label style={{ color: color.accent, fontFamily: fonts.heading, fontSize: compact ? 24 : 32 }}>.</Label></Label>
   </View>;
 }

@@ -5,6 +5,7 @@ export const color = {
   accent: '#C5FF38', text: '#F5F5F5', secondary: '#A1A1A1', muted: '#737373',
   error: '#FF3848', vip: '#C2A0FF', food: '#FFC16B', gate: '#85CCFF', sponsor: '#FF8888',
   terrain: '#191C1E', road: '#303438', scrim: '#0009', shadow: '#080909', chart: '#656967',
+  purple: '#A855F7', glass: '#12131bec', rim: '#ffffff27', silver: '#e7e6f0',
 };
 export const fonts = { body: 'Inter', medium: 'InterSemiBold', heading: 'SpaceGrotesk' };
 export const space = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32 };

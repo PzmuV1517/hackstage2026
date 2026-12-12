@@ -1,4 +1,5 @@
 import { Slot } from 'expo-router';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { StatusBar } from 'expo-status-bar';
 import { useFonts } from 'expo-font';
 import { Inter_400Regular } from '@expo-google-fonts/inter/400Regular';
@@ -16,6 +17,8 @@ export default function Root() {
   });
   return <CustomFonts.Provider value={loaded}>
     <StatusBar style="light" />
-    <SafeAreaView style={ui.fill}><Slot /></SafeAreaView>
+    <GestureHandlerRootView style={ui.fill}>
+      <SafeAreaView style={ui.fill}><Slot /></SafeAreaView>
+    </GestureHandlerRootView>
   </CustomFonts.Provider>;
 }

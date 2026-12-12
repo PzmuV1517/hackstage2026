@@ -1,6 +1,7 @@
 """End-to-end contract check against a running API: uv run python check.py [http://localhost:8000]
 Uploads a generated test video, waits for processing, and checks every response has the same keys as contract/mocks."""
 import json
+import secrets
 import subprocess
 import sys
 import tempfile
@@ -18,7 +19,17 @@ def call(method, path, body=None, headers={}, raw=None):
     data = raw if raw is not None else body and json.dumps(body).encode()
     h = {"Content-Type": "application/json", **headers} if body else headers
     with urllib.request.urlopen(urllib.request.Request(API + path, data, h, method=method)) as r:
-        return json.load(r)
+        return json.load(r) if r.status != 204 else None
+
+
+def expect_error(status, *args, **kw):
+    try:
+        call(*args, **kw)
+    except urllib.error.HTTPError as error:
+        assert error.code == status, (error.code, status)
+        assert "error" in json.load(error)
+        return
+    raise AssertionError(f"Expected HTTP {status}")
 
 
 def same_shape(real, mock, where):
@@ -46,8 +57,30 @@ def multipart(fields, file_path):
     return b"".join(parts), {"Content-Type": f"multipart/form-data; boundary={b}"}
 
 
-user = check("/users", "user.json", method="POST", body={"username": "check_bot"})
-assert call("POST", "/users", {"username": "check_bot"})["id"] == user["id"], "same username must return same user"
+username = "check_" + uuid.uuid4().hex[:12]
+signup = {"username": username, "email": username + "@example.com", "name": "Test Profile",
+          "birthday": "2000-02-29", "password": secrets.token_urlsafe()}
+expect_error(422, "POST", "/users", {**signup, "birthday": "2001-02-29"})
+expect_error(422, "POST", "/users", {"username": username})
+session = check("/users", "session.json", method="POST", body=signup)
+user = session["profile"]
+assert all(user[k] == signup[k] for k in ("username", "email", "name", "birthday"))
+expect_error(409, "POST", "/users", {**signup, "username": username.upper(), "email": "new" + signup["email"]})
+expect_error(409, "POST", "/users", {**signup, "username": username + "2", "email": signup["email"].upper()})
+auth = {"Authorization": "Bearer " + session["token"]}
+assert check("/sessions/current", "profile.json", headers=auth) == user
+call("DELETE", "/sessions/current", headers=auth)
+expect_error(401, "GET", "/sessions/current", headers=auth)
+expect_error(401, "GET", f"/users/{user['id']}/videos", headers={"X-User-Id": user["id"]})
+expect_error(401, "POST", "/sessions", {"identifier": username, "password": "incorrect"})
+for key in ("username", "email"):
+    login = check("/sessions", "session.json", method="POST",
+                  body={"identifier": signup[key].upper(), "password": signup["password"]})
+    assert login["profile"] == user
+    auth = {"Authorization": "Bearer " + login["token"]}
+    if key == "username":
+        call("DELETE", "/sessions/current", headers=auth)
+expect_error(403, "GET", "/users/another/videos", headers=auth)
 check(f"/users/{user['id']}", "user.json")
 check("/festival", "festival.json")
 sp = check("/performances", "performances.json")["items"][0]["setlist"][0]["id"]
@@ -57,7 +90,8 @@ with tempfile.TemporaryDirectory() as tmp:
     mp4 = f"{tmp}/t.mp4"
     subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=duration=3:size=320x240:rate=10", mp4], check=True)
     raw, h = multipart({"missionId": ms[0]["id"]} if ms else {}, mp4)
-    v = check("/videos", "video-processing.json", method="POST", raw=raw, headers={**h, "X-User-Id": user["id"]})
+    v = check("/videos", "video-processing.json", method="POST", raw=raw, headers={**h, **auth})
+    assert v["userId"] == user["id"]
 for _ in range(60):
     v = call("GET", f"/videos/{v['id']}")
     if v["status"] != "processing":
@@ -65,7 +99,7 @@ for _ in range(60):
     time.sleep(1)
 print("video:", v["status"], v["rejectReason"])
 check(f"/videos/{v['id']}", "video-accepted.json")
-check(f"/users/{user['id']}/videos", "user-videos.json")
+check(f"/users/{user['id']}/videos", "user-videos.json", headers=auth)
 check("/videos?limit=5", "videos.json")
 check("/map?at=2026-07-10T23:38:00%2B03:00&windowS=300", "map.json")
 check("/activity?from=2026-07-10T23:30:00%2B03:00&to=2026-07-11T00:00:00%2B03:00&bucketS=60", "activity.json")
@@ -78,13 +112,14 @@ except urllib.error.HTTPError as e:
     if e.code != 503:
         raise
     print("vision-settings: 503, vision classifier not running")
-c = check("/clips", "clip-rendering.json", method="POST", body={"songPlayId": sp}, headers={"X-User-Id": user["id"]})
+c = check("/clips", "clip-rendering.json", method="POST", body={"songPlayId": sp}, headers=auth)
 for _ in range(60):
-    c = call("GET", f"/clips/{c['id']}")
+    c = call("GET", f"/clips/{c['id']}", headers=auth)
     if c["status"] != "rendering":
         break
     time.sleep(1)
 print("clip:", c["status"])
-check(f"/clips/{c['id']}", "clip-ready.json")
+check(f"/clips/{c['id']}", "clip-ready.json", headers=auth)
 check(f"/videos/{v['id']}", "video-accepted.json", method="PATCH", body={"status": "accepted"})
+call("DELETE", "/sessions/current", headers=auth)
 print("OK: all responses match contract/mocks")
