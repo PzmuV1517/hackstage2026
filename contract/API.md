@@ -35,6 +35,8 @@ Changes go through a PR that touches only `contract/` and is approved by 1 FE + 
 | GET | `/api/dashboard` | – | `Dashboard` (organizer) | `dashboard.json` |
 | GET | `/api/videos` | `?status=&songPlayId=&limit=50` | `{ items: Video[] }` (organizer table) | `videos.json` |
 | PATCH | `/api/videos/{id}` | `{ "status": "accepted" \| "rejected" }` | `Video` (organizer override) | `video-accepted.json` |
+| GET | `/api/vision-settings` | – | `VisionSettings` (organizer). 503 if the vision classifier isn't running | `vision-settings.json` |
+| PUT | `/api/vision-settings` | `{ "prompt": "..." }` (`""` restores the default) | `VisionSettings` (organizer). Applies to the next uploads | `vision-settings.json` |
 
 ## Video lifecycle
 
@@ -50,10 +52,13 @@ POST /api/videos ──► processing ──► accepted
 | `missing_metadata` | The file has no usable GPS/time and no AprilTag was found. Most likely the video was re-shared or compressed. Ask for the original from the camera roll |
 | `outside_festival` | GPS/time is outside the festival area or dates |
 | `not_festival` | The filter thinks it's not festival footage |
+| `unusable` | Festival footage, but too dark, blurry, shaky or blocked to use |
 | `no_song_match` | Couldn't sync it to any song in the setlist |
 | `duplicate` | Already uploaded |
 | `moderated` | Rejected by an organizer |
 | `processing_failed` | Something crashed on our side. The user can try uploading again |
+
+`tags` come from the vision classifier (e.g. `crowd`, `artist_on_stage`, `night`, `lasers`). They are free-form lowercase strings, set for accepted videos and for videos the classifier rejected (`not_festival`, `unusable`), and `[]` otherwise.
 
 `location.source` is `"metadata"` (normal case) or `"apriltag"` (emergency fallback).
 

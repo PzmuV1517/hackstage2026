@@ -1,6 +1,6 @@
 {
   "videos": { "total": 128, "processing": 6, "accepted": 97, "rejected": 25 },
-  "rejectReasons": { "missing_metadata": 14, "outside_festival": 3, "not_festival": 5, "no_song_match": 2, "duplicate": 1, "moderated": 0, "processing_failed": 0 },
+  "rejectReasons": { "missing_metadata": 14, "outside_festival": 3, "not_festival": 5, "unusable": 2, "no_song_match": 2, "duplicate": 1, "moderated": 0, "processing_failed": 0 },
   "locationSources": { "metadata": 89, "apriltag": 8 },
   "songPlays": [
     { "songPlayId": "sp_1", "title": "Song One", "artist": "Headliner A", "cameras": 23 },

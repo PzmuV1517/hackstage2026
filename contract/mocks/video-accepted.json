@@ -5,5 +5,6 @@
   "durationS": 48.2, "url": "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4", "thumbnailUrl": "https://picsum.photos/seed/v_1/320/180",
   "location": { "x": 0.48, "y": 0.3, "source": "metadata" },
   "segments": [{ "songPlayId": "sp_1", "songStartS": 20, "videoStartS": 3.5, "durationS": 40 }],
-  "missionId": null
+  "missionId": null,
+  "tags": ["crowd", "artist_on_stage", "night", "lasers"]
 }

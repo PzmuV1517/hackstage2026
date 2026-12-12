@@ -48,6 +48,7 @@ export type RejectReason =
   | "missing_metadata"
   | "outside_festival"
   | "not_festival"
+  | "unusable"
   | "no_song_match"
   | "duplicate"
   | "moderated"
@@ -67,6 +68,7 @@ export interface Video {
   location: { x: number; y: number; source: "metadata" | "apriltag" } | null;
   segments: Segment[];
   missionId: string | null;
+  tags: string[]; // from the vision classifier ("crowd", "night", ...); [] until it has run
 }
 
 export interface MapSnapshot {
@@ -118,4 +120,8 @@ export interface Dashboard {
   locationSources: { metadata: number; apriltag: number };
   songPlays: { songPlayId: string; title: string; artist: string; cameras: number }[];
   topMoments: { at: ISODate; count: number; songPlayId: string | null }[];
+}
+
+export interface VisionSettings {
+  prompt: string; // instructions the vision classifier follows; PUT "" to restore the default
 }

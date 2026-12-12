@@ -24,7 +24,8 @@
           "durationS": 40
         }
       ],
-      "missionId": null
+      "missionId": null,
+      "tags": ["crowd", "artist_on_stage", "night", "lasers"]
     },
     {
       "id": "v_8",
@@ -39,7 +40,8 @@
       "thumbnailUrl": "https://picsum.photos/seed/v_8/320/180",
       "location": null,
       "segments": [],
-      "missionId": null
+      "missionId": null,
+      "tags": []
     }
   ]
 }
