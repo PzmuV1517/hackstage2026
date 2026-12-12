@@ -9,12 +9,14 @@ Needs python3 + ffmpeg only, no pip installs.
   -> {"accepted": true, "festival": true, "usable": true, "tags": ["crowd", "night", ...], "reason": "..."}
   GET /prompt, PUT /prompt {"prompt": "..."}   # the prompt organizers edit; saved in prompt.txt, "" restores PROMPT
   POST /test   # like /classify, plus the frames the model saw and tookS; header X-Prompt (URL-encoded) = one-off prompt
+               # header X-Mode: mission -> the prompt describes a mission; answers {accepted, completed, tags, reason}
 
 Env: VLLM_URL (default http://localhost:8000/v1), VLLM_MODEL (qwen3-vl-4b), FRAMES (12), PORT (8001), CORS_ORIGIN (*).
 """
 import base64
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -30,11 +32,18 @@ FRAMES = int(os.environ.get("FRAMES", 12))  # keep <= the image count in vllm's 
 EDGE = 448  # longest frame edge in px, ~110-200 tokens per frame
 PROMPT_FILE = Path(__file__).with_name("prompt.txt")  # organizer's prompt (PUT /prompt), overrides PROMPT
 MAX_PROMPT = 10_000  # chars
+QUALITY = {"blurry", "dark", "obstructed"}  # tags only the code sets, from the per-frame judgments
 CORS_ORIGIN = os.environ.get("CORS_ORIGIN", "*")  # the organizer debug page calls this API from the browser
 
 PROMPT = """You review fan-filmed phone videos for a music festival replay app. You get 12 frames sampled evenly across one video, each labeled with its time. Answer in this order.
 
-reason: first describe the whole video in 3 to 5 sentences. Say what is visible (stage, performers, crowd, lights, screens, effects), what people are doing, and anything notable that happens, with its time. End with the camera quality: steady or shaky, sharp or blurry, bright or dark, blocked or clear. Describe only what you can see; do not guess.
+reason: first describe the whole video in 3 to 5 sentences, always, even if it is not a concert. Say what is visible (stage, performers, crowd, lights, screens, effects), what people are doing, and anything notable that happens, with its time. Describe only what you can see; do not guess.
+
+bad_frames: check each frame on its own and list only the frames with a real problem, by their time:
+- blurry: so smeared or out of focus that you cannot make out the people or the stage. Slight motion blur is fine.
+- dark: too dark to make out anything. Normal concert lighting at night is fine.
+- obstructed: more than half of the frame is blocked by a hand, pocket, head or object right in front of the camera.
+Leave the list empty if every frame is fine.
 
 tags: 0 to 8 tags that match your description, from the two lists below. Use only these tags. If you are unsure, leave it out.
 Scene tags, only if visible in at least 3 of the 12 frames:
@@ -48,9 +57,6 @@ Scene tags, only if visible in at least 3 of the 12 frames:
 - night: dark sky or nighttime
 - day: daylight
 - selfie: the filmer's own face fills much of the frame
-- blurry: most frames are out of focus or smeared
-- dark: most frames are too dark to make out anything (normal concert lighting at night is not dark)
-- obstructed: a hand, pocket, head or object blocks a large part of most frames
 Moment tags, if it happens in even 1 frame:
 - acrobatics: someone doing a backflip, flip or handstand, or lifted or thrown into the air
 - crowd_surfing: a person carried above the crowd
@@ -62,17 +68,26 @@ Moment tags, if it happens in even 1 frame:
 
 festival: true if the video was filmed at a live music event: a stage, performers, a crowd, stage lights or screens are visible. False for anything else: a room, a street, a screen recording, a meme, a test pattern, or a video of a TV or monitor.
 
-usable: true if most frames show the event clearly enough to watch in a multicam replay. False if more than a third of the frames are black, covered, very blurry, or pointed at the ground or sky. Dark concert lighting is normal: mark false only if nothing is recognizable."""
+usable: true if most frames show the event clearly enough to watch in a multicam replay. False if more than a third of the frames are in bad_frames, or the camera is pointed away from the event (ground, sky)."""
 
-SCHEMA = {  # property order = generation order: describe first, then tag from the description, decide last
+SCHEMA = {  # property order = generation order: describe, judge each frame, tag from the description, decide last
     "type": "object",
     "properties": {
         "reason": {"type": "string"},
+        "bad_frames": {"type": "array", "items": {"type": "object", "properties": {
+            "time": {"type": "number"}, "problem": {"type": "string", "enum": sorted(QUALITY)}},
+            "required": ["time", "problem"], "additionalProperties": False}},
         "tags": {"type": "array", "items": {"type": "string"}},
         "festival": {"type": "boolean"},
         "usable": {"type": "boolean"},
     },
-    "required": ["reason", "tags", "festival", "usable"],
+    "required": ["reason", "bad_frames", "tags", "festival", "usable"],
+    "additionalProperties": False,
+}
+MISSION_SCHEMA = {  # brand missions: the prompt says what to check; field names the model can take literally
+    "type": "object",
+    "properties": {"reason": {"type": "string"}, "tags": {"type": "array", "items": {"type": "string"}}, "completed": {"type": "boolean"}},
+    "required": ["reason", "tags", "completed"],
     "additionalProperties": False,
 }
 
@@ -105,22 +120,34 @@ def frames(path):
     return result
 
 
-def classify(path, system=None, debug=False):
+def classify(path, system=None, debug=False, mission=False):
     start = time.monotonic()
+    if mission and not system:
+        raise ValueError("a mission check needs a prompt describing the mission")
+    system, schema = system or prompt(), MISSION_SCHEMA if mission else SCHEMA
     shots = [(t, "data:image/jpeg;base64," + base64.b64encode(jpg).decode()) for t, jpg in frames(path)]
     content = []
     for t, url in shots:
         content += [{"type": "text", "text": f"{t:.1f}s"}, {"type": "image_url", "image_url": {"url": url}}]
     body = {"model": MODEL, "temperature": 0, "max_tokens": 500,
-            "messages": [{"role": "system", "content": system or prompt()}, {"role": "user", "content": content}],
-            "response_format": {"type": "json_schema", "json_schema": {"name": "video", "schema": SCHEMA, "strict": True}}}
+            "messages": [{"role": "system", "content": system}, {"role": "user", "content": content}],
+            "response_format": {"type": "json_schema", "json_schema": {"name": "video", "schema": schema, "strict": True}}}
     req = urllib.request.Request(VLLM_URL + "/chat/completions", json.dumps(body).encode(), {"Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=120) as r:
         a = json.loads(json.load(r)["choices"][0]["message"]["content"])
-    tags = list(dict.fromkeys(t.strip().lower().replace(" ", "_") for t in a["tags"] if t.strip()))[:8]
-    res = {"accepted": a["festival"] and a["usable"], "festival": a["festival"], "usable": a["usable"], "tags": tags, "reason": a["reason"]}
+    # The model can't count across frames: quality tags come from its per-frame judgments, only when most frames have the problem.
+    bad = a.get("bad_frames", [])
+    quality = [p for p in sorted(QUALITY) if sum(b["problem"] == p for b in bad) * 2 > len(shots)]
+    fields = set(schema["properties"])
+    allowed = set(re.findall(r"^\s*- (\w+):", system, re.M)) - fields  # the prompt's tag list; empty = any tag
+    tags = [t.strip().lower().replace(" ", "_") for t in a["tags"]]
+    tags = list(dict.fromkeys([t for t in tags if t and t not in QUALITY | fields and (not allowed or t in allowed)] + quality))[:8]
+    if mission:
+        res = {"accepted": a["completed"], "completed": a["completed"], "tags": tags, "reason": a["reason"]}
+    else:
+        res = {"accepted": a["festival"] and a["usable"], "festival": a["festival"], "usable": a["usable"], "tags": tags, "reason": a["reason"]}
     if debug:  # what the model saw, for the organizer debug page
-        res |= {"frames": [{"timeS": round(t, 1), "url": url} for t, url in shots], "tookS": round(time.monotonic() - start, 1)}
+        res |= {"frames": [{"timeS": round(t, 1), "url": url} for t, url in shots], "badFrames": bad, "tookS": round(time.monotonic() - start, 1)}
     return res
 
 
@@ -138,7 +165,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(204)
         self.send_header("Access-Control-Allow-Origin", CORS_ORIGIN)
         self.send_header("Access-Control-Allow-Methods", "GET, PUT, POST")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Prompt")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Prompt, X-Mode")
         self.end_headers()
 
     def do_GET(self):
@@ -174,7 +201,7 @@ class Handler(BaseHTTPRequestHandler):
             f.flush()
             try:
                 system = urllib.parse.unquote(self.headers.get("X-Prompt", "")) if test else None  # one-off, not saved
-                code, res = 200, classify(f.name, system, debug=test)
+                code, res = 200, classify(f.name, system, debug=test, mission=test and self.headers.get("X-Mode") == "mission")
             except Exception as e:  # unreadable video or inference server down/bad answer
                 code, res = 500, {"error": str(e)}
         self.reply(code, res)
