@@ -11,7 +11,9 @@ as possible, and cut between them where they overlap. Owner: BE1.
    neighbouring cameras (left -> center -> right and back). A lone camera just keeps rolling.
 4. Sometimes the sound cuts to the camera's own audio (live mix + crowd) for one bar, starting on a bar line at the
    biggest hits, preferably on the beat the picture cuts to that camera (picture and sound switch together). Only sound that
-   clearly matches the song and isn't distorted; punched in hard, eased back out to the studio track.
+   clearly matches the song and isn't distorted. Built as an effect so it's unmistakable (the PA plays the studio
+   track, so a plain swap sounds the same): the studio muffles on the beat before, then a hard cut to the raw stage
+   sound +6 dB, eased back out to the studio track.
 """
 import subprocess
 import sys
@@ -35,7 +37,9 @@ LIVE_MAX_CLIPPED = 0.002  # share of clipped samples above which the camera's so
 LIVE_SHARE = 0.15  # at most this much of the clip uses live sound
 LIVE_BEATS = 4  # a live moment lasts one bar
 LIVE_IN_S, LIVE_OUT_S = 0.01, 0.15  # punch in to the real stage, ease back out to the studio track
-LIVE_GAIN = 1.26  # +2 dB over the studio level: the real stage hits harder
+LIVE_GAIN = 2.0  # +6 dB over the studio level, soft-limited: the real stage hits harder
+PRE_S = 0.45  # muffle the studio track this long before the hit (about a beat)
+PRE_CUTOFF_HZ = 400  # ...down to this (heard from outside the venue)
 CUT_BONUS = 0.05  # impact bonus when the picture cuts to that camera on the same beat
 AR = 44100  # output audio rate
 TIME_TOL_S = 8.0  # phone clocks + capture start: segments of one pass agree on the song's real start within this
@@ -207,6 +211,17 @@ def pick_live(cands, clip_s):
     return sorted(picked)
 
 
+def muffle(x):
+    """Low-pass sweep: the chunk fades from full range to PRE_CUTOFF_HZ, so the hit lands harder."""
+    if len(x) < 64:
+        return x
+    spec = np.fft.rfft(x, axis=0)
+    spec[np.fft.rfftfreq(len(x), 1 / AR) > PRE_CUTOFF_HZ] = 0
+    dull = np.fft.irfft(spec, n=len(x), axis=0).astype(np.float32)
+    ramp = np.linspace(0, 1, len(x), dtype=np.float32)[:, None]
+    return x * (1 - ramp) + dull * ramp
+
+
 def mix(studio, lives, start):
     """studio: stereo pcm of the clip window; lives: [(t, pcm)] camera sound placed at song time t.
     Each live piece is level-matched to the studio under it (+LIVE_GAIN), punched in and eased out."""
@@ -216,11 +231,13 @@ def mix(studio, lives, start):
         n = min(len(live), len(out) - a)
         if n <= fi + fo:
             continue
-        under = out[a:a + n]
+        under = out[a:a + n].copy()
+        p0 = max(0, a - int(PRE_S * AR))
+        out[p0:a] = muffle(out[p0:a])
         gain = LIVE_GAIN * np.clip(np.sqrt((under ** 2).mean() / max((live[:n] ** 2).mean(), 1e-9)), 0.25, 8.0)
         w = np.ones(n, np.float32)
         w[:fi], w[-fo:] = np.linspace(0, 1, fi), np.linspace(1, 0, fo)
-        out[a:a + n] = under * (1 - w[:, None]) + np.clip(live[:n] * gain, -1, 1) * w[:, None]
+        out[a:a + n] = under * (1 - w[:, None]) + np.tanh(live[:n] * gain) * w[:, None]
     return out
 
 
@@ -314,10 +331,14 @@ if __name__ == "__main__":  # self-check: python3 -m app.pipeline.clips (from ba
              (8, 2.0, 0.75, 0.0, 0.7), (1, 2.0, 0.95, 0.0, 0.95)]
     got = [c[0] for c in pick_live(cands, 27)]
     assert got == [1, 8], got  # 2 unclear, 4 distorted, 0 overlaps the bigger hit 1; 15% of 27 s = 4 s -> two pieces
-    studio = np.full((AR, 2), 0.5, np.float32)
-    out = mix(studio, [(0.25, np.full((AR // 2, 2), 0.1, np.float32))], 0.0)
-    mid = out[int(0.5 * AR)]
-    assert abs(mid[0] - 0.5 * LIVE_GAIN) < 1e-3, mid  # level-matched to the studio under it, +2 dB
-    assert abs(out[int((0.25 + LIVE_IN_S) * AR) + 1][0] - 0.5 * LIVE_GAIN) < 1e-3  # punched in within 10 ms
-    assert abs(out[0][0] - 0.5) < 1e-6  # nothing outside touched
+    studio = np.full((AR, 2), 0.05, np.float32)
+    out = mix(studio, [(0.6, np.full((AR // 4, 2), 0.01, np.float32))], 0.0)
+    want = np.tanh(0.05 * LIVE_GAIN)
+    assert abs(out[int(0.7 * AR)][0] - want) < 1e-3, out[int(0.7 * AR)]  # level-matched to the studio under it, +6 dB, limited
+    assert abs(out[int((0.6 + LIVE_IN_S) * AR) + 1][0] - want) < 1e-3  # punched in within 10 ms
+    assert abs(out[0][0] - 0.05) < 1e-6  # nothing before the build-up touched
+    noise = np.random.default_rng(0).normal(0, 0.1, (AR, 2)).astype(np.float32)
+    dull = muffle(noise)
+    hi = lambda x: np.abs(np.fft.rfft(x[:, 0]))[np.fft.rfftfreq(len(x), 1 / AR) > 2000].mean()
+    assert hi(dull[-AR // 4:]) < 0.5 * hi(noise[-AR // 4:]), "the end of the build-up is muffled"
     print("clips self-check OK", round(s, 2), round(e, 2), len(shots), "shots", file=sys.stderr)
