@@ -133,6 +133,19 @@ def demo_clip(challenge_id):
     return dst
 
 
+FAKE = set(filter(None, os.environ.get("DEMO_FAKE_CHALLENGES", "").split(",")))  # demo: approved without TikTok or the VLM
+FAKE_DELAY_S = float(os.environ.get("DEMO_FAKE_DELAY_S", "6"))
+
+
+def fake_verify(claim_id):
+    """Demo only: show "checking" for a moment, then approve with the challenge's points."""
+    c = one("SELECT challenge_id FROM claims WHERE id = %s", claim_id)
+    challenge = CHALLENGES[c["challenge_id"]]
+    time.sleep(FAKE_DELAY_S)
+    q("UPDATE claims SET status = 'passed', reason = %s, points = %s WHERE id = %s AND status = 'checking'",
+      f"Verified: {challenge['description']}", challenge["points"], claim_id)
+
+
 def verify(claim_id, clip=None):
     """Background task after "I posted it": find the TikTok post, judge it, pay the points.
     clip: the video the user says they posted (TikTok never hands out the file, only the cover). It is judged

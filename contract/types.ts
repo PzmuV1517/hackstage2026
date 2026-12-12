@@ -160,6 +160,7 @@ export type ClaimStatus = "accepted" | "checking" | "not_found" | "passed" | "fa
 
 export interface Challenge {
   id: string;
+  kind: "tiktok" | "qr"; // qr: completed by scanning the mission's QR code (POST /api/challenges/{id}/scan)
   title: string;
   description: string;
   brand: string | null;

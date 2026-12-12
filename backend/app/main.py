@@ -337,7 +337,7 @@ def release_interrupted_checks():
 
 
 def challenge_out(c, claim):
-    return {"id": c["id"], "title": c["title"], "description": c["description"], "brand": c["brand"],
+    return {"id": c["id"], "kind": c["kind"], "title": c["title"], "description": c["description"], "brand": c["brand"],
             "hashtags": c["hashtags"], "points": c["points"],
             "claim": claim and {"status": claim["status"], "reason": claim["reason"], "postUrl": claim["post_url"],
                                 "points": claim["points"], "views": claim["views"], "viewPoints": claim["view_points"]}}
@@ -365,12 +365,38 @@ def accept_challenge(id: str, user=Depends(auth.current_user)):
     return challenge_out(c, claim)
 
 
+class Scan(BaseModel):
+    code: str = Field(min_length=1, max_length=200)
+
+
+@app.post("/api/challenges/{id}/scan")
+def scan_challenge(id: str, body: Scan, user=Depends(auth.current_user)):
+    """QR missions complete the moment the right code is scanned: no TikTok, no VLM."""
+    c, claim = own_claim(user, id)
+    if c["kind"] != "qr":
+        raise HTTPException(409, "This mission isn't completed with a QR code.")
+    if body.code.strip() != c["code"]:
+        raise HTTPException(422, "That isn't this mission's QR code.")
+    if claim and claim["status"] == "passed":
+        return challenge_out(c, claim)
+    claim = one("""INSERT INTO claims (user_id, challenge_id, status, reason, points) VALUES (%s, %s, 'passed', %s, %s)
+                   ON CONFLICT (user_id, challenge_id) DO UPDATE SET status = 'passed', reason = EXCLUDED.reason, points = EXCLUDED.points
+                   RETURNING *""", user["id"], id, "QR code scanned.", c["points"])
+    return challenge_out(c, claim)
+
+
 @app.post("/api/challenges/{id}/claim", status_code=202)
 def claim_challenge(id: str, bg: BackgroundTasks, file: UploadFile | None = None, user=Depends(auth.current_user)):
     c, claim = own_claim(user, id)
+    if c["kind"] == "qr":
+        raise HTTPException(409, "Scan the QR code to complete this mission.")
     if not claim:
         raise HTTPException(409, "Accept the challenge first, then post it on TikTok.")
     if claim["status"] in ("checking", "passed"):
+        return challenge_out(c, claim)
+    if id in tiktok.FAKE:  # demo rig: no TikTok, no VLM, approved after a short "checking"
+        claim = one("UPDATE claims SET status = 'checking', reason = NULL WHERE id = %s RETURNING *", claim["id"])
+        bg.add_task(tiktok.fake_verify, claim["id"])
         return challenge_out(c, claim)
     if not one("SELECT tiktok_account_id FROM users WHERE id = %s", user["id"])["tiktok_account_id"]:
         raise HTTPException(409, "Connect your TikTok account first.")

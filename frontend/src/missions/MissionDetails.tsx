@@ -56,7 +56,9 @@ export function Requirements({ item, short = false }: { item: Objective; short?:
   const site = item.kind === 'location' ? item.site : undefined;
   const tags = item.kind === 'tiktok' ? item.challenge.hashtags : [];
   const window = site?.mission;
-  const instructions = item.kind === 'preview' ? item.steps :
+  const qr = item.kind === 'tiktok' && item.challenge.kind === 'qr';
+  const instructions = item.kind === 'preview' ? item.steps : qr ? [item.description, 'Tap “Scan QR code” and point your camera at the code.',
+    'The mission completes the moment the code is recognised.'] :
     site ? [item.description, 'Use the original video with its recording time and location intact.'] :
     [item.description, short ? 'Choose the same video you posted on TikTok.' :
       'Post on TikTok from your linked account' + (tags.length ? ' with all the hashtags below.' : '.'),
@@ -105,6 +107,10 @@ function Actions({ item }: { item: Objective }) {
     </View>;
   }
   const { claim, id } = item.challenge;
+  if (item.challenge.kind === 'qr') return claim?.status === 'passed' ?
+    <View style={ui.row}><CheckCircle2 size={20} color={color.accent} />
+      <Label style={{ color: color.accent }}>QR scanned · +{claim.points} credits</Label></View> :
+    <Pill label="Scan QR code" onPress={() => router.push({ pathname: '/missions/scan', params })} />;
   const verify = () => router.push({ pathname: '/missions/verification', params });
   const connect = () => router.push({ pathname: '/missions/tiktok', params: { challengeId: id } });
   if (!claim) return <>
