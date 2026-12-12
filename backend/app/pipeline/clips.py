@@ -15,6 +15,7 @@ as possible, and cut between them where they overlap. Owner: BE1.
    track, so a plain swap sounds the same): the studio muffles on the beat before, then a hard cut to the raw stage
    sound +6 dB, eased back out to the studio track.
 """
+import json
 import subprocess
 import sys
 import tempfile
@@ -245,7 +246,96 @@ def mix(studio, lives, start):
     return out
 
 
-def render_clip(song_play, segments_by_video, out_path):
+SIZES = {"9:16": (720, 1280), "16:9": (1280, 720), "1:1": (1080, 1080)}
+
+
+def resolve_shots(shots, rows, song_duration):
+    """Translate requested song times to trusted source offsets, preserving repeats and order."""
+    if sum(s.durationS for s in shots) > 120.000001:
+        raise ValueError("Keep the montage within two minutes.")
+    resolved = []
+    for shot in shots:
+        for r in rows:
+            offset = shot.songStartS - r["song_start_s"]
+            start = r["video_start_s"] + offset
+            if (r["id"] == shot.videoId and offset >= -1e-6 and start >= -1e-6
+                    and offset + shot.durationS <= r["duration_s"] + 1e-6
+                    and shot.songStartS + shot.durationS <= song_duration + 1e-6
+                    and (r["source_duration"] is None or start + shot.durationS <= r["source_duration"] + 1e-6)):
+                resolved.append(dict(r, video_start_s=max(0, start), song_start_s=shot.songStartS, duration_s=shot.durationS))
+                break
+        else:
+            raise ValueError("An angle does not cover the selected range. Refresh the song and adjust the cut.")
+    return resolved
+
+
+def probe(path, kind):
+    result = subprocess.check_output(["ffprobe", "-v", "error", "-select_streams", kind, "-show_streams", "-of", "json", path])
+    return json.loads(result)["streams"][0]
+
+
+def original_size(stream):
+    w, h = stream["width"], stream["height"]
+    rotation = next((s["rotation"] for s in stream.get("side_data_list", []) if "rotation" in s),
+                    stream.get("tags", {}).get("rotate", 0))
+    if int(rotation) % 180:
+        w, h = h, w
+    scale = min(1, 1280 / max(w, h))
+    return (max(2, round(w * scale / 2) * 2), max(2, round(h * scale / 2) * 2))
+
+
+def render_edit(song_play, shots, out_path, *, credits, aspect, watermark):
+    """Render the ordered, trimmed shots with the studio master."""
+    # Confirm actual media bounds before publishing a custom render, including older uploads
+    # with no stored duration. Allow one frame of container timestamp rounding.
+    sources = {path: probe(path, "v:0") for path in dict.fromkeys(s[0] for s in shots)}
+    master = probe(song_play["audioPath"], "a:0")
+    for path, vs, start, duration in shots:
+        for stream, end in ((sources[path], vs + duration), (master, start + duration)):
+            if stream.get("duration") and end > float(stream["duration"]) + 1 / 30:
+                raise ValueError("Selected range exceeds recording duration")
+    width, height = original_size(sources[shots[0][0]]) if aspect == "original" else SIZES[aspect]
+    cmd = ["ffmpeg", "-y", "-loglevel", "error"]
+    audio = []
+    for path, vs, start, duration in shots:
+        cmd += ["-threads", "2", "-ss", f"{vs:.6f}", "-t", f"{duration:.6f}", "-i", str(path)]
+        # Keep a single continuous audio interval across simple camera changes.
+        if audio and abs(audio[-1][1] - start) < 0.001:
+            audio[-1][1] = start + duration
+        else:
+            audio.append([start, start + duration])
+    cmd += ["-i", str(song_play["audioPath"])]
+    fit = (f"scale={width}:{height}:force_original_aspect_ratio=decrease,"
+           f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,fps=30,setsar=1,setpts=PTS-STARTPTS")
+    # Round cumulative boundaries so fractional frames don't build up at each cut.
+    filters = []
+    elapsed, frames = 0.0, 0
+    for i, (_, _, _, duration) in enumerate(shots):
+        elapsed += duration
+        boundary = round(elapsed * 30)
+        filters.append(f"[{i}:v]{fit},tpad=stop_mode=clone:stop=2,trim=end_frame={boundary - frames}[v{i}]")
+        frames = boundary
+    video = "".join(f"[v{i}]" for i in range(len(shots))) + f"concat=n={len(shots)}:v=1:a=0"
+    if watermark:
+        font = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+        if not Path(font).exists() and sys.platform == "darwin":
+            font = "/System/Library/Fonts/Supplemental/Arial Bold.ttf"
+        face = f"fontfile={font}:" if Path(font).exists() else ""
+        video += f",drawtext={face}text=crowdly.:fontsize={max(14, width // 28)}:fontcolor=0xC5FF38:x=w-tw-24:y=h-th-24:shadowy=2"
+    filters.append(video + "[v]")
+    for i, (start, end) in enumerate(audio):
+        filters.append(f"[{len(shots)}:a]atrim=start={start:.6f}:end={end:.6f},asetpts=PTS-STARTPTS[a{i}]")
+    filters.append("".join(f"[a{i}]" for i in range(len(audio))) + f"concat=n={len(audio)}:v=0:a=1[a]")
+    if credits:
+        cmd += ["-metadata", "artist=" + ", ".join(dict.fromkeys(credits[s[0]] for s in shots))]
+    cmd += ["-filter_complex_threads", "2", "-filter_complex", ";".join(filters), "-map", "[v]", "-map", "[a]",
+            "-map_metadata", "-1", "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-b:a", "160k", "-shortest", "-movflags", "+faststart", str(out_path)]
+    subprocess.run(cmd, check=True)
+    return len({shot[0] for shot in shots})
+
+
+def render_clip(song_play, segments_by_video, out_path, *, credits=None):
     """song_play: SongPlay dict with "audioPath"; segments_by_video: {local_video_path: [segment, ...]}.
     Writes the mp4 to out_path. Each shot is encoded on its own (memory stays flat), the shots are joined
     without re-encoding, and the audio (studio track, sometimes the camera's live sound) is mixed in numpy."""
@@ -255,6 +345,8 @@ def render_clip(song_play, segments_by_video, out_path):
     if not p:
         raise ValueError("no synced segments")
     start, end, shots = p
+    sources = dict.fromkeys(path for path, *_ in shots if path)
+    attribution = ["-metadata", "artist=" + ", ".join(dict.fromkeys(credits[path] for path in sources))] if credits else []
 
     # live-sound candidates: one bar starting on each bar line, scored by the impact of that beat (+bonus at a cut)
     k = max(1, int(FPS))
@@ -296,8 +388,8 @@ def render_clip(song_play, segments_by_video, out_path):
         subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", str(Path(tmp) / "list.txt"),
                         "-f", "f32le", "-ar", str(AR), "-ac", "2", "-i", str(wav),
                         "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest",
-                        "-movflags", "+faststart", str(out_path)], check=True)
-    return {"live": [(round(t, 1), round(d, 1)) for t, d, *_ in live]}
+                        *attribution, "-movflags", "+faststart", str(out_path)], check=True)
+    return {"sourceCount": len(sources), "live": [(round(t, 1), round(d, 1)) for t, d, *_ in live]}
 
 
 if __name__ == "__main__":  # self-check: python3 -m app.pipeline.clips (from backend/)

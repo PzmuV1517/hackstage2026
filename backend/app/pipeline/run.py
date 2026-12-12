@@ -5,10 +5,11 @@ import tempfile
 from pathlib import Path
 
 from app import storage
+from app.auth import CONTENT_VERSION
 from app.db import one, q
 from app.festival import SONG_PLAYS, inside, to_map_xy
 from app.pipeline.apriltag import locate_by_apriltag
-from app.pipeline.clips import render_clip
+from app.pipeline.clips import probe, render_clip, render_edit, resolve_shots
 from app.pipeline.filter import is_festival_footage
 from app.pipeline.metadata import read_metadata
 from app.pipeline.sync import sync_segments
@@ -80,26 +81,54 @@ def process_video(video_id, path):
         path.with_suffix(".preview.mp4").unlink(missing_ok=True)
 
 
-def process_clip(clip_id, song_play_id):
-    rows = q("""SELECT v.id, v.storage_key, v.x, v.y, v.duration_s AS video_s, v.captured_at, s.song_start_s, s.video_start_s, s.duration_s FROM segments s JOIN videos v ON v.id = s.video_id
-                WHERE s.song_play_id = %s AND v.status = 'accepted' ORDER BY s.song_start_s""", song_play_id)
+def clip_sources(song_play_id):
+    return q("""SELECT v.id, v.storage_key, u.username, v.x, v.y, v.captured_at, v.duration_s AS source_duration,
+                       s.song_start_s, s.video_start_s, s.duration_s
+                FROM segments s JOIN videos v ON v.id = s.video_id JOIN users u ON v.user_id = u.id
+                JOIN content_agreements a ON a.user_id = u.id AND a.version = %s AND a.accepted
+                WHERE s.song_play_id = %s AND v.status = 'accepted' ORDER BY s.song_start_s""", CONTENT_VERSION, song_play_id)
+
+
+def process_clip(clip_id, song_play_id, edit=None):
     try:
+        song = SONG_PLAYS[song_play_id]
+        rows = clip_sources(song_play_id)
+        if edit:
+            rows = resolve_shots(edit.shots, rows, song["durationS"])
         with tempfile.TemporaryDirectory() as tmp:
             by_video = {}
+            shots = []
+            credits = {}
             for r in rows:
                 local = Path(tmp) / f"{r['id']}.mp4"
                 if not local.exists():
                     storage.get(r["storage_key"], local)
+                credits[str(local)] = "@" + r["username"]
+                shots.append((str(local), r["video_start_s"], r["song_start_s"], r["duration_s"]))
                 by_video.setdefault(str(local), []).append(
                     {"songPlayId": song_play_id, "songStartS": r["song_start_s"], "videoStartS": r["video_start_s"], "durationS": r["duration_s"],
-                     "x": r["x"], "y": r["y"], "videoDurationS": r["video_s"],
+                     "x": r["x"], "y": r["y"], "videoDurationS": r["source_duration"],
                      "capturedAtS": r["captured_at"] and r["captured_at"].timestamp()})
             if not by_video:
                 raise ValueError("no synced videos for this song")
             out = Path(tmp) / "clip.mp4"
-            render_clip(SONG_PLAYS[song_play_id], by_video, out)
+            if edit:
+                count = render_edit(song, shots, out, credits=credits, aspect=edit.aspectRatio, watermark=edit.watermark)
+            else:
+                count = render_clip(song, by_video, out, credits=credits)["sourceCount"]
+            duration = float(probe(out, "v:0")["duration"])
             storage.put(out, f"clips/{clip_id}.mp4")
-        q("UPDATE clips SET status = 'ready', storage_key = %s WHERE id = %s", f"clips/{clip_id}.mp4", clip_id)
+            thumb = out.with_suffix(".jpg")
+            thumb_key = None
+            try:
+                subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-ss", str(min(duration / 2, 1)),
+                                "-i", out, "-frames:v", "1", "-vf", "scale=480:-2", thumb], check=True)
+                storage.put(thumb, f"clips/{clip_id}.jpg")
+                thumb_key = f"clips/{clip_id}.jpg"
+            except Exception:
+                log.warning("No thumbnail for clip %s", clip_id, exc_info=True)
+        q("""UPDATE clips SET status = 'ready', storage_key = %s, duration_s = %s, source_count = %s,
+             thumb_key = %s WHERE id = %s""", f"clips/{clip_id}.mp4", duration, count, thumb_key, clip_id)
     except Exception:
         log.exception("clip %s failed", clip_id)
         q("UPDATE clips SET status = 'failed' WHERE id = %s", clip_id)

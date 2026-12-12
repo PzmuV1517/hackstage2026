@@ -1,13 +1,12 @@
 import type {
-  ActivityBucket, Clip, Dashboard, Festival, ISODate, MapSnapshot, Mission,
+  Acceptance, ActivityBucket, Clip, ClipEdit, Dashboard, Festival, ISODate, LibraryClip, LibraryVideo, MapSnapshot, Mission, RightsRequest,
   Multicam, Performance, Profile, Session, SignIn, SignUp, User, Video, VideoStatus, VisionSettings,
 } from '../../contract/types';
 import { Platform } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
-import { demoLogin, demoRestore, demoSignOut } from './player/demoAccount';
+import { demoAccept, demoLogin, demoRestore, demoSignOut } from './player/demoAccount';
 import { shift } from './utils/time';
 import user from '../../contract/mocks/user.json';
-import userVideos from '../../contract/mocks/user-videos.json';
 import festival from '../../contract/mocks/festival.json';
 import performances from '../../contract/mocks/performances.json';
 import snapshot from '../../contract/mocks/map.json';
@@ -42,7 +41,7 @@ type Options = {
   signal?: AbortSignal;
   method?: 'POST' | 'PATCH' | 'PUT' | 'DELETE';
   session?: 'start' | 'required';
-  body?: FormData | Record<string, string>;
+  body?: FormData | Record<string, unknown>;
   query?: Record<string, string | number | undefined>;
 };
 
@@ -117,7 +116,19 @@ export async function endSession() {
 
 export const getUser = (userId: string) => request<User>(`/users/${id(userId)}`, user);
 export const getUserVideos = (userId: string) =>
-  request(`/users/${id(userId)}/videos`, userVideos as List<Video>, { session: 'required' });
+  request<List<LibraryVideo>>(`/users/${id(userId)}/videos`, { items: [] }, { session: 'required' });
+export const getUserClips = (userId: string) =>
+  request<List<LibraryClip>>(`/users/${id(userId)}/clips`, { items: [] }, { session: 'required' });
+export const deleteMedia = (kind: 'videos' | 'clips', mediaId: string) =>
+  request(`/${kind}/${id(mediaId)}`, undefined, { method: 'DELETE', session: 'required' });
+export async function acceptAgreement(body: Acceptance) {
+  if (USE_MOCKS) return demoAccept(body);
+  return request<Profile | null>('/sessions/current/agreement', null, { method: 'POST', session: 'required', body });
+}
+export async function requestReview(kind: RightsRequest) {
+  if (USE_MOCKS) throw new ApiError('Requests need a server account.');
+  return request('/rights-requests', undefined, { method: 'POST', session: 'required', body: { kind } });
+}
 export const getFestival = () => request('/festival', festival as Festival);
 export const getPerformances = () => request<List<Performance>>('/performances', performances);
 export const getMap = (at: ISODate, windowS = 300, signal?: AbortSignal) =>
@@ -140,8 +151,8 @@ export const getMulticam = (songPlayId: string) =>
 export function getMissions(userId: string) {
   return request<List<Mission>>('/missions', missions, { query: { userId } });
 }
-export const createClip = (songPlayId: string) =>
-  request('/clips', rendering as Clip, { method: 'POST', session: 'required', body: { songPlayId } });
+export const createClip = (songPlayId: string, edit?: ClipEdit) =>
+  request('/clips', rendering as Clip, { method: 'POST', session: 'required', body: { songPlayId, edit } });
 export const getClip = (clipId: string) => request(`/clips/${id(clipId)}`, ready as Clip, { session: 'required' });
 export const getDashboard = () => request<Dashboard>('/dashboard', dashboard);
 export const getVideos = (filters: { status?: VideoStatus; songPlayId?: string; limit?: number } = {}) =>
