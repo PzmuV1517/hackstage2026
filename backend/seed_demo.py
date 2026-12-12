@@ -27,14 +27,26 @@ shutil.copy(DEMO / "dontoliver_01.mp3", HERE / "data" / "songs" / "dontoliver_01
 shutil.copy(DEMO / "trenta.MOV", HERE / "data" / "demo" / "trenta.MOV")
 print("studio track and Trenta clip in place")
 
+AGREEMENT = {"accepted": True, "version": "1.0"}  # uploads and clips only use footage from users who accepted it
+
+
+def post(path, body, headers={}):
+    req = urllib.request.Request(API + "/api" + path, json.dumps(body).encode(), {"Content-Type": "application/json", **headers})
+    with urllib.request.urlopen(req) as r:
+        return json.load(r) if r.status != 204 else None
+
+
 for user in ["demo", *CAMERAS]:
-    body = {"email": f"{user}@example.com", "username": user, "name": user.title(), "birthday": "2001-05-04", "password": PASSWORD}
-    req = urllib.request.Request(API + "/api/users", json.dumps(body).encode(), {"Content-Type": "application/json"})
     try:
-        urllib.request.urlopen(req).close()
+        post("/users", {"email": f"{user}@example.com", "username": user, "name": user.title(), "birthday": "2001-05-04",
+                        "password": PASSWORD, "agreement": AGREEMENT})
         print("account created:", user)
     except urllib.error.HTTPError as e:
-        print("account exists:", user) if e.code == 409 else sys.exit(f"{user}: {e.code} {e.read()[:200]}")
+        if e.code != 409:
+            sys.exit(f"{user}: {e.code} {e.read()[:200]}")
+        token = post("/sessions", {"identifier": user, "password": PASSWORD})["token"]  # existing account: make sure it agreed
+        post("/sessions/current/agreement", AGREEMENT, {"Authorization": "Bearer " + token})
+        print("account exists, agreement accepted:", user)
 
 for user, name in CAMERAS.items():
     with tempfile.TemporaryDirectory() as tmp:
