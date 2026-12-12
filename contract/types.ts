@@ -8,6 +8,16 @@ export interface User {
   createdAt: ISODate;
 }
 
+export interface Profile extends User {
+  email: string;
+  name: string;
+  birthday: string; // YYYY-MM-DD
+}
+
+export type SignUp = Pick<Profile, 'email' | 'username' | 'name' | 'birthday'> & { password: string };
+export type SignIn = { identifier: string; password: string };
+export type Session = { profile: Profile; token: string | null };
+
 export interface Festival {
   name: string;
   startsAt: ISODate;
