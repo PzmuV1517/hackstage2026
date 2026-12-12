@@ -1,6 +1,6 @@
 import type {
   ActivityBucket, Clip, Dashboard, Festival, ISODate, MapSnapshot, Mission,
-  Multicam, Performance, User, Video, VideoStatus,
+  Multicam, Performance, User, Video, VideoStatus, VisionSettings,
 } from '../../contract/types';
 import user from '../../contract/mocks/user.json';
 import userVideos from '../../contract/mocks/user-videos.json';
@@ -17,6 +17,7 @@ import rendering from '../../contract/mocks/clip-rendering.json';
 import ready from '../../contract/mocks/clip-ready.json';
 import dashboard from '../../contract/mocks/dashboard.json';
 import videos from '../../contract/mocks/videos.json';
+import visionSettings from '../../contract/mocks/vision-settings.json';
 
 export const USE_MOCKS = process.env.EXPO_PUBLIC_USE_MOCKS !== 'false';
 const base = process.env.EXPO_PUBLIC_API_URL?.replace(/\/+$/, '');
@@ -25,7 +26,7 @@ export const demoTime = USE_MOCKS ? snapshot.at : undefined;
 export const demoStart = USE_MOCKS ? activity.items[0]?.at : undefined;
 type List<T> = { items: T[] };
 type Options = {
-  method?: 'POST' | 'PATCH';
+  method?: 'POST' | 'PATCH' | 'PUT';
   userId?: string;
   body?: FormData | Record<string, string>;
   query?: Record<string, string | number | undefined>;
@@ -107,3 +108,6 @@ export const getVideos = (filters: { status?: VideoStatus; songPlayId?: string; 
 export const moderateVideo = (userId: string, videoId: string, status: 'accepted' | 'rejected') =>
   request(`/videos/${id(videoId)}`, (status === 'accepted' ? accepted : rejected) as Video,
     { method: 'PATCH', userId, body: { status } });
+export const getVisionSettings = () => request<VisionSettings>('/vision-settings', visionSettings);
+export const saveVisionSettings = (prompt: string) =>
+  request<VisionSettings>('/vision-settings', visionSettings, { method: 'PUT', body: { prompt } });
