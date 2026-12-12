@@ -17,6 +17,10 @@ Changes go through a PR that touches only `contract/` and is approved by 1 FE + 
 - `Profile` includes the signed-in user's private email, name and birthday. Public `User` responses contain only id, username and creation time. Passwords and session tokens are never part of a profile.
 - Sign-up requires an email, a username (1–32 letters, numbers, underscores, dots or hyphens), a name (1–100 characters), a birthday (`YYYY-MM-DD`, no future dates) and a password (8–128 characters). Email and username are unique ignoring case. Legacy username-only records are reserved and cannot sign in.
 
+- Sign-up also requires `agreement: { "accepted": true, "version": "1.0" }`. Missing, stale, false or coerced values return 422. Private profiles include the latest `agreement` with its server-issued `acceptedAt`, or null. Version changes require a new explicit acceptance. Keep prior versions and timestamps. Public profiles never include agreement data.
+- Existing accounts can sign in and manage media without accepting. Uploads and new renders require current acceptance (403). Only recordings whose contributor has accepted the current version can be used in new exports. The agreement covers core replay and clip functionality only. Preserve the wording for each version and obtain professional review before production.
+- Owner libraries include the festival name and start time for accepted recordings and completed exports when known. Count distinct editions by name and start. Only ready clips with media count as stitches. Legacy records can have missing dates, thumbnails, source counts or durations. Deleting a recording removes its sync segments and stored media, but does not recall distributed copies or previously rendered clips.
+
 ## Endpoints
 
 | Method | Path | Body / query | Returns | Mock |
@@ -24,9 +28,14 @@ Changes go through a PR that touches only `contract/` and is approved by 1 FE + 
 | POST | `/api/users` | `SignUp` | `Session` (201), duplicate email or username (409) | `session.json` |
 | POST | `/api/sessions` | `SignIn` with email or username in `identifier` | `Session` (200), invalid credentials (401) | `session.json` |
 | GET | `/api/sessions/current` | session required | `Profile` (200), invalid or expired session (401) | `profile.json` |
+| POST | `/api/sessions/current/agreement` | `Acceptance`, session required | `Profile` (200), idempotent for a version | `profile.json` |
+| POST | `/api/rights-requests` | `{ kind: RightsRequest }`, session required | Queued for manual review (204), one open request per kind | no body |
 | DELETE | `/api/sessions/current` | current session | Revoke this session and clear the browser cookie (204) | no body |
 | GET | `/api/users/{id}` | – | `User` | `user.json` |
-| GET | `/api/users/{id}/videos` | owner's session required | `{ items: Video[] }`, newest first | `user-videos.json` |
+| GET | `/api/users/{id}/videos` | owner's session required | `{ items: LibraryVideo[] }`, newest first | `user-videos.json` |
+| GET | `/api/users/{id}/clips` | owner's session required | `{ items: LibraryClip[] }`, newest first | `user-clips.json` |
+| DELETE | `/api/videos/{id}` | owner's session required | 204, 404 if unavailable, 409 while processing | no body |
+| DELETE | `/api/clips/{id}` | owner's session required | 204, 404 if unavailable, 409 while rendering | no body |
 | GET | `/api/festival` | – | `Festival` (bounds, stages, places) | `festival.json` |
 | GET | `/api/performances` | – | `{ items: Performance[] }` with setlists | `performances.json` |
 | GET | `/api/map` | `?at=<ISO>&windowS=300` | `MapSnapshot`: accepted videos recorded in `[at - windowS/2, at + windowS/2]` | `map.json` |
@@ -35,13 +44,19 @@ Changes go through a PR that touches only `contract/` and is approved by 1 FE + 
 | GET | `/api/videos/{id}` | – | `Video`. Poll every 3 s while `processing` | `video-accepted.json`, `video-rejected.json` |
 | GET | `/api/song-plays/{id}/multicam` | – | `Multicam` | `multicam.json` |
 | GET | `/api/missions` | `?userId=<id>` | `{ items: Mission[] }` | `missions.json` |
-| POST | `/api/clips` | `{ "songPlayId": "..." }`; session required | `Clip` with `status: "rendering"` (202) | `clip-rendering.json` |
+| POST | `/api/clips` | `{ songPlayId: string, edit?: ClipEdit }`, session required | `Clip` with `status: "rendering"` (202) | `clip-rendering.json` |
 | GET | `/api/clips/{id}` | owner's session required | `Clip`. Poll every 3 s while `rendering` | `clip-ready.json` |
 | GET | `/api/dashboard` | – | `Dashboard` (organizer) | `dashboard.json` |
 | GET | `/api/videos` | `?status=&songPlayId=&limit=50` | `{ items: Video[] }` (organizer table) | `videos.json` |
 | PATCH | `/api/videos/{id}` | `{ "status": "accepted" \| "rejected" }` | `Video` (organizer override) | `video-accepted.json` |
 | GET | `/api/vision-settings` | – | `VisionSettings` (organizer). 503 if the vision classifier isn't running | `vision-settings.json` |
 | PUT | `/api/vision-settings` | `{ "prompt": "..." }` (`""` restores the default) | `VisionSettings` (organizer). Applies to the next uploads | `vision-settings.json` |
+
+## Custom clips
+
+Omit `edit` for the automatic portrait cut. For a custom MP4, send `edit.shots` in playback order, `edit.aspectRatio` (`original` for the first camera, `9:16`, `16:9` or `1:1`) and `edit.watermark` (boolean). Each shot has `videoId`, `songStartS` on the reference track and `durationS`. Repeated sources are allowed. Each range must fit an accepted camera segment for this song. The server checks offsets, adds uploader credits to MP4 metadata and uses the corresponding studio audio for each cut.
+
+An edit accepts 1–24 shots of at least 0.25 seconds each, up to 120 seconds total. Invalid edits return 422. Poll the existing clip endpoint for the result.
 
 ## Video lifecycle
 
