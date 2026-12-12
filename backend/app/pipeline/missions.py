@@ -201,7 +201,11 @@ def _candidates(festival, performances, videos, tick) -> list[dict]:
                 check="explorer", flat=True, stages=night,
                 where="both stages" if len(night) == 2 else f"all {len(night)} stages")
 
-    return sorted(out, key=lambda m: (-m["score"], m["id"]))[:ACTIVE]
+    best = {}  # one mission per id: overlapping performances on one stage give the same spot twice
+    for m in out:
+        if m["id"] not in best or m["score"] > best[m["id"]]["score"]:
+            best[m["id"]] = m
+    return sorted(best.values(), key=lambda m: (-m["score"], m["id"]))[:ACTIVE]
 
 
 def stage_spots(s) -> tuple[tuple[float, float], list[tuple[str, float, float]]]:

@@ -28,5 +28,5 @@ SEED_PASSWORD=festival2026 python3 seed.py <folder> <username>
 ```
 
 - Web app: http://localhost:8081, sign in as `demo` / `festival2026` (or ana, mihai, ioana, radu, elena, tudor).
-- The map opens on `DEMO_TIME` (default 2026-07-10 23:45, the E85 set); missions use the same moment (`DEMO_NOW`).
+- The map opens on `DEMO_TIME` (default 2026-07-11 00:30, the E85 set); missions use the same moment (`DEMO_NOW`).
 - `seed.py` reads the password from `SEED_PASSWORD`, otherwise it asks.

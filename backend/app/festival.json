@@ -323,17 +323,17 @@
       "id": "dontoliver",
       "stageId": "st_main",
       "artist": "Don Toliver",
-      "startsAt": "2026-07-10T23:45:00+03:00",
-      "endsAt": "2026-07-10T23:47:33+03:00",
+      "startsAt": "2026-07-11T00:30:00+03:00",
+      "endsAt": "2026-07-11T00:32:33+03:00",
       "setlist": [
         {
           "id": "dontoliver_01",
           "title": "E85",
-          "startsAt": "2026-07-10T23:45:00+03:00",
+          "startsAt": "2026-07-11T00:30:00+03:00",
           "durationS": 153
         }
       ]
     }
   ],
-  "_todo": "Stage/place x,y are fractions of the 2026 site plan drawn in frontend/src/map (1080x1020, see SOURCES.md); GPS -> x,y is linear through 'bounds', a DEMO registration, not surveyed. Setlists from setlist.fm with ESTIMATED song times. DEMO ONLY: the Don Toliver performance (now on the Main Stage) is invented to host the E85 test clips (TikToks with planted metadata)."
+  "_todo": "Stage/place x,y are fractions of the 2026 site plan drawn in frontend/src/map (1080x1020, see SOURCES.md); GPS -> x,y is linear through 'bounds', a DEMO registration, not surveyed. Setlists from setlist.fm with ESTIMATED song times. DEMO ONLY: the Don Toliver performance (Main Stage, 00:30, in the gap after Ski Mask The Slump God) is invented to host the E85 test clips (TikToks with planted metadata)."
 }

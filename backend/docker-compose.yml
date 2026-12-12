@@ -26,7 +26,7 @@ services:
       S3_ENDPOINT: ${S3_ENDPOINT:-http://seaweedfs:8333}
       S3_PUBLIC_ENDPOINT: ${S3_PUBLIC_ENDPOINT:-http://localhost:8333}
       PUBLIC_API_URL: ${PUBLIC_API_URL:-http://localhost:8000}
-      DEMO_NOW: ${DEMO_NOW-2026-07-10T23:45:00+03:00}  # replay the festival clock for missions; set empty for real time
+      DEMO_NOW: ${DEMO_NOW-2026-07-11T00:30:00+03:00}  # replay the festival clock for missions; set empty for real time
     volumes: [.:/app]
     depends_on:
       db: { condition: service_healthy }
@@ -43,7 +43,7 @@ services:
       EXPO_PUBLIC_USE_MOCKS: "false"
       EXPO_PUBLIC_API_URL: ${PUBLIC_API_URL:-http://localhost:8000}
       EXPO_PUBLIC_VISION_URL: ${VISION_URL_PUBLIC:-http://localhost:8001}
-      EXPO_PUBLIC_DEMO_TIME: ${DEMO_TIME:-2026-07-10T23:45:00+03:00}
+      EXPO_PUBLIC_DEMO_TIME: ${DEMO_TIME:-2026-07-11T00:30:00+03:00}
     volumes:
       - ../frontend:/repo/frontend
       - ../contract:/repo/contract:ro
