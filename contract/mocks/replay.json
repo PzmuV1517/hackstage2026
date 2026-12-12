@@ -1,0 +1,48 @@
+{
+  "items": [
+    {
+      "id": "song:sp_1",
+      "title": "Headliner A \u00b7 Song One",
+      "stage": "Main Stage",
+      "startsAt": "2025-07-10T22:05:16+03:00",
+      "endsAt": "2025-07-10T22:06:40+03:00",
+      "songPlayId": "sp_1",
+      "videos": [
+        {
+          "videoId": "v_1",
+          "username": "ana",
+          "capturedAt": "2025-07-10T22:05:16+03:00",
+          "durationS": 48.2,
+          "url": "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4",
+          "thumbnailUrl": "https://picsum.photos/seed/v1/320/180"
+        },
+        {
+          "videoId": "v_2",
+          "username": "mihai",
+          "capturedAt": "2025-07-10T22:06:40+03:00",
+          "durationS": 30.0,
+          "url": "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ElephantsDream.mp4",
+          "thumbnailUrl": "https://picsum.photos/seed/v2/320/180"
+        }
+      ]
+    },
+    {
+      "id": "moment:v_4",
+      "title": "Second Stage",
+      "stage": "Second Stage",
+      "startsAt": "2025-07-10T21:40:00+03:00",
+      "endsAt": "2025-07-10T21:40:00+03:00",
+      "songPlayId": null,
+      "videos": [
+        {
+          "videoId": "v_4",
+          "username": "ioana",
+          "capturedAt": "2025-07-10T21:40:00+03:00",
+          "durationS": 12.5,
+          "url": "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/TearsOfSteel.mp4",
+          "thumbnailUrl": "https://picsum.photos/seed/v4/320/180"
+        }
+      ]
+    }
+  ]
+}
