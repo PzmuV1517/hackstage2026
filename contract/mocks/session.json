@@ -5,7 +5,8 @@
     "createdAt": "2025-07-10T18:00:00+03:00",
     "email": "ana@example.com",
     "name": "Ana Pop",
-    "birthday": "2000-05-12"
+    "birthday": "2000-05-12",
+    "agreement": { "accepted": true, "version": "1.0", "acceptedAt": "2025-07-10T18:00:00+03:00" }
   },
   "token": null
 }

@@ -2,6 +2,7 @@
   "items": [
     {
       "id": "v_1",
+      "festival": { "name": "Beach, Please!", "startsAt": "2025-07-10T18:00:00+03:00" },
       "userId": "u_1",
       "username": "ana",
       "status": "accepted",
@@ -29,6 +30,7 @@
     },
     {
       "id": "v_8",
+      "festival": null,
       "userId": "u_1",
       "username": "ana",
       "status": "rejected",

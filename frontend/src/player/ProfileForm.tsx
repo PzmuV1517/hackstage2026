@@ -1,10 +1,13 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import Animated, { interpolateColor, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
+import { CONTENT_VERSION } from '../../../contract/types';
 import { StyleSheet, TextInput, View, type TextInputProps } from 'react-native';
 import { ArrowRight, AtSign, CalendarDays, Eye, EyeOff, LockKeyhole, Mail, UserRound, type LucideIcon } from 'lucide-react-native';
 import { USE_MOCKS } from '../api';
 import { Button, Label } from '../components/UI';
 import { color, fonts, radius, space, ui } from '../theme';
 import { openProfile } from './account';
+import { AgreementCard } from './Agreement';
 import { Action } from './Screen';
 
 function birthdayInput(value: string) {
@@ -36,6 +39,21 @@ function Field({ label, icon: Icon, children, ...input }: TextInputProps & { lab
   </View>;
 }
 
+function CreateAccount({ disabled, saving, submit }: { disabled: boolean; saving: boolean; submit: () => void }) {
+  const still = useReducedMotion();
+  const active = useSharedValue(0);
+  useEffect(() => {
+    active.value = still ? Number(!disabled) : withTiming(Number(!disabled), { duration: 200 });
+  }, [disabled, still]);
+  const fill = useAnimatedStyle(() => ({ backgroundColor: interpolateColor(active.value, [0, 1], [color.raised, color.accent]) }));
+  const text = useAnimatedStyle(() => ({ color: interpolateColor(active.value, [0, 1], [color.secondary, color.bg]) }));
+  return <Animated.View style={[{ borderRadius: radius.pill }, fill]}>
+    <Button disabled={disabled} accessibilityState={{ disabled }} onPress={submit} style={{ minHeight: 50 }}>
+      <Animated.Text style={[{ fontFamily: fonts.medium, fontSize: 16 }, text]}>{saving ? 'Creating account…' : 'Create account'}</Animated.Text>
+    </Button>
+  </Animated.View>;
+}
+
 export function ProfileForm() {
   const [register, setRegister] = useState(false);
   const [email, setEmail] = useState('');
@@ -47,10 +65,12 @@ export function ProfileForm() {
   const [visible, setVisible] = useState(false);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+  const [accepted, setAccepted] = useState(false);
 
   function switchMode(next: boolean) {
     if (register === next) return;
     setRegister(next);
+    setAccepted(false);
     setPassword('');
     setVisible(false);
     setError('');
@@ -60,25 +80,28 @@ export function ProfileForm() {
     return { value, editable: !saving, onChangeText: (text: string) => { set(text); setError(''); } };
   }
 
+  const birth = birthdayISO(birthday);
+  function missing() {
+    if (!accepted) return 'Accept the Content Usage Agreement to create an account.';
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) return 'Enter a valid email address.';
+    if (!/^[\p{L}\p{M}\p{N}_.-]{1,32}$/u.test(username.trim())) return 'Use 1–32 letters, numbers, periods, underscores or hyphens for your username.';
+    if (!name.trim()) return 'Enter your name.';
+    if (!birth) return 'Enter a valid birthday in DD/MM/YYYY format, up to today.';
+    if (Array.from(password).length < 8) return 'Use at least 8 characters for your password.';
+  }
+  const reason = register && missing();
+
   async function submit() {
-    if (saving) return;
-    const birth = birthdayISO(birthday);
-    if (register) {
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) return setError('Enter a valid email address.');
-      if (!/^[\p{L}\p{M}\p{N}_.-]{1,32}$/u.test(username.trim())) {
-        return setError('Use 1–32 letters, numbers, periods, underscores or hyphens for your username.');
-      }
-      if (!name.trim()) return setError('Enter your name.');
-      if (!birth) return setError('Enter a valid birthday in DD/MM/YYYY format, up to today.');
-      if (Array.from(password).length < 8) return setError('Use at least 8 characters for your password.');
-    } else if (!identifier.trim() || !password) {
+    if (saving || reason) return;
+    if (!register && (!identifier.trim() || !password)) {
       return setError('Enter your email or username and password.');
     }
     setSaving(true);
     setError('');
     try {
       await openProfile(register && birth
-        ? { email: email.trim(), username: username.trim(), name: name.trim(), birthday: birth, password }
+        ? { email: email.trim(), username: username.trim(), name: name.trim(), birthday: birth, password,
+          agreement: { accepted: true, version: CONTENT_VERSION } }
         : { identifier: identifier.trim(), password });
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not open your profile. Try again.');
@@ -91,7 +114,7 @@ export function ProfileForm() {
     <View style={[ui.row, styles.tabs]}>
       {['Sign in', 'Sign up'].map((label, index) => {
         const selected = register === (index === 1);
-        return <Button key={label} accessibilityRole="tab" accessibilityState={{ selected }}
+        return <Button key={label} accessibilityRole="tab" aria-selected={selected} accessibilityState={{ selected }}
           disabled={saving} onPress={() => switchMode(index === 1)}
           style={{ flex: 1, backgroundColor: selected ? color.border : 'transparent' }}>
           <Label style={{ fontFamily: fonts.medium, color: selected ? color.accent : color.secondary }}>{label}</Label>
@@ -123,9 +146,11 @@ export function ProfileForm() {
         {visible ? <EyeOff size={19} color={color.secondary} /> : <Eye size={19} color={color.secondary} />}
       </Button>
     </Field>
+    {register && <AgreementCard checked={accepted} change={value => { setAccepted(value); setError(''); }} disabled={saving} />}
+    {!!reason && <Label accessibilityLiveRegion="polite" style={[ui.small, { lineHeight: 19 }]}>{reason}</Label>}
     {!!error && <Label accessibilityRole="alert" style={{ color: color.sponsor }}>{error}</Label>}
-    <Action label={register ? saving ? 'Creating profile…' : 'Create profile' : saving ? 'Signing in…' : 'Sign in'}
-      icon={ArrowRight} onPress={submit} disabled={saving} />
+    {register ? <CreateAccount disabled={!!reason || saving} saving={saving} submit={submit} /> :
+      <Action label={saving ? 'Signing in…' : 'Sign in'} icon={ArrowRight} onPress={submit} disabled={saving} />}
   </View>;
 }
 

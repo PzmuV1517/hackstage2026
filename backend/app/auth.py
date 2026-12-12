@@ -3,23 +3,48 @@ import hashlib
 import os
 import secrets
 from datetime import date
-from typing import Annotated
+from typing import Annotated, Literal
 
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
-from fastapi import APIRouter, HTTPException, Request, Response
-from pydantic import BaseModel, EmailStr, Field, SecretStr, StringConstraints, field_validator
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from pydantic import BaseModel, EmailStr, Field, SecretStr, StrictBool, StringConstraints, field_validator
 
-from app.db import one, q
+from app.db import one, pool, q
 
 router = APIRouter(prefix="/api")
 passwords = PasswordHasher(time_cost=2, memory_cost=19456, parallelism=1)
 dummy_hash = passwords.hash(secrets.token_urlsafe())
 cookie = "crowdly_session"
 session_seconds = 30 * 24 * 3600
+CONTENT_VERSION = "1.0"
+
+
+class Acceptance(BaseModel):
+    accepted: StrictBool
+    version: str
+
+    @field_validator("accepted")
+    @classmethod
+    def affirmative(cls, value):
+        if not value:
+            raise ValueError("The Content Usage Agreement is required.")
+        return value
+
+    @field_validator("version")
+    @classmethod
+    def current_version(cls, value):
+        if value != CONTENT_VERSION:
+            raise ValueError("Update Crowdly to review the current agreement.")
+        return value
+
+
+class RightsRequest(BaseModel):
+    kind: Literal["access", "correction", "erasure", "restriction", "content"]
 
 
 class SignUp(BaseModel):
+    agreement: Acceptance
     email: EmailStr
     username: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=32, pattern=r"^[\w.\-]+$")]
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
@@ -42,8 +67,10 @@ class SignIn(BaseModel):
 
 
 def profile(row):
+    agreement = one("""SELECT version, accepted, accepted_at AS "acceptedAt" FROM content_agreements
+                       WHERE user_id = %s ORDER BY accepted_at DESC LIMIT 1""", row["id"])
     return {"id": row["id"], "username": row["username"], "createdAt": row["created_at"],
-            "email": row["email"], "name": row["name"], "birthday": row["birthday"]}
+            "email": row["email"], "name": row["name"], "birthday": row["birthday"], "agreement": agreement}
 
 
 def web(request):
@@ -73,6 +100,31 @@ def current_user(request: Request):
     return user
 
 
+def content_user(user=Depends(current_user)):
+    if not one("SELECT 1 FROM content_agreements WHERE user_id = %s AND version = %s AND accepted",
+               user["id"], CONTENT_VERSION):
+        raise HTTPException(403, "Accept the current Content Usage Agreement in Profile settings to continue.")
+    return user
+
+
+def record_acceptance(conn, user, agreement):
+    conn.execute("""INSERT INTO content_agreements (user_id, version, accepted) VALUES (%s, %s, %s)
+                    ON CONFLICT (user_id, version) DO NOTHING""", (user["id"], agreement.version, agreement.accepted))
+
+
+@router.post("/sessions/current/agreement")
+def accept_agreement(body: Acceptance, response: Response, user=Depends(current_user)):
+    with pool.connection() as conn:
+        record_acceptance(conn, user, body)
+    response.headers["Cache-Control"] = "no-store"
+    return profile(user)
+
+
+@router.post("/rights-requests", status_code=204)
+def request_review(body: RightsRequest, user=Depends(current_user)):
+    q("INSERT INTO rights_requests (user_id, kind) VALUES (%s, %s) ON CONFLICT DO NOTHING", user["id"], body.kind)
+
+
 def start_session(user, request, response):
     token = secrets.token_urlsafe(32)
     q("DELETE FROM sessions WHERE expires_at <= now()")
@@ -88,14 +140,16 @@ def start_session(user, request, response):
 
 @router.post("/users", status_code=201)
 def sign_up(body: SignUp, request: Request, response: Response):
-    user = one("""INSERT INTO users (username, email, name, birthday, password_hash)
-                  SELECT %s, %s, %s, %s, %s
-                  WHERE NOT EXISTS (SELECT 1 FROM users WHERE lower(username) = lower(%s))
-                  ON CONFLICT DO NOTHING RETURNING *""",
-               body.username, body.email, body.name, body.birthday,
-               passwords.hash(body.password.get_secret_value()), body.username)
-    if not user:
-        raise HTTPException(409, "That username or email is already in use.")
+    password_hash = passwords.hash(body.password.get_secret_value())
+    with pool.connection() as conn, conn.transaction():
+        user = conn.execute("""INSERT INTO users (username, email, name, birthday, password_hash)
+                             SELECT %s, %s, %s, %s, %s
+                             WHERE NOT EXISTS (SELECT 1 FROM users WHERE lower(username) = lower(%s))
+                             ON CONFLICT DO NOTHING RETURNING *""",
+                            (body.username, body.email, body.name, body.birthday, password_hash, body.username)).fetchone()
+        if not user:
+            raise HTTPException(409, "That username or email is already in use.")
+        record_acceptance(conn, user, body.agreement)
     return start_session(user, request, response)
 
 

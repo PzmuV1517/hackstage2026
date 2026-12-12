@@ -60,6 +60,11 @@ def multipart(fields, file_path):
 username = "check_" + uuid.uuid4().hex[:12]
 signup = {"username": username, "email": username + "@example.com", "name": "Test Profile",
           "birthday": "2000-02-29", "password": secrets.token_urlsafe()}
+expect_error(422, "POST", "/users", signup)
+for invalid in (None, {}, {"accepted": True, "version": "0.9"},
+                *({"accepted": x, "version": "1.0"} for x in (False, 1, "true", None))):
+    expect_error(422, "POST", "/users", {**signup, "agreement": invalid})
+signup["agreement"] = {"accepted": True, "version": "1.0"}
 expect_error(422, "POST", "/users", {**signup, "birthday": "2001-02-29"})
 expect_error(422, "POST", "/users", {"username": username})
 session = check("/users", "session.json", method="POST", body=signup)
@@ -68,6 +73,12 @@ assert all(user[k] == signup[k] for k in ("username", "email", "name", "birthday
 expect_error(409, "POST", "/users", {**signup, "username": username.upper(), "email": "new" + signup["email"]})
 expect_error(409, "POST", "/users", {**signup, "username": username + "2", "email": signup["email"].upper()})
 auth = {"Authorization": "Bearer " + session["token"]}
+assert user["agreement"]["accepted"] is True and user["agreement"]["version"] == "1.0" and user["agreement"]["acceptedAt"]
+expect_error(401, "POST", "/sessions/current/agreement", signup["agreement"])
+expect_error(422, "POST", "/sessions/current/agreement", {"accepted": False, "version": "1.0"}, headers=auth)
+assert call("POST", "/sessions/current/agreement", signup["agreement"], headers=auth) == user
+expect_error(401, "POST", "/rights-requests", {"kind": "access"})
+expect_error(422, "POST", "/rights-requests", {"kind": "other"}, headers=auth)
 assert check("/sessions/current", "profile.json", headers=auth) == user
 call("DELETE", "/sessions/current", headers=auth)
 expect_error(401, "GET", "/sessions/current", headers=auth)
@@ -81,6 +92,7 @@ for key in ("username", "email"):
     if key == "username":
         call("DELETE", "/sessions/current", headers=auth)
 expect_error(403, "GET", "/users/another/videos", headers=auth)
+expect_error(403, "GET", "/users/another/clips", headers=auth)
 check(f"/users/{user['id']}", "user.json")
 check("/festival", "festival.json")
 sp = check("/performances", "performances.json")["items"][0]["setlist"][0]["id"]
@@ -120,6 +132,16 @@ for _ in range(60):
     time.sleep(1)
 print("clip:", c["status"])
 check(f"/clips/{c['id']}", "clip-ready.json", headers=auth)
+clips = check(f"/users/{user['id']}/clips", "user-clips.json", headers=auth)["items"]
+assert clips[0]["id"] == c["id"] and clips[0]["createdAt"]
+if c["status"] == "ready":
+    assert clips[0]["durationS"] > 0 and clips[0]["sourceCount"] > 0 and clips[0]["festival"]
 check(f"/videos/{v['id']}", "video-accepted.json", method="PATCH", body={"status": "accepted"})
+for collection, item in (("videos", v), ("clips", c)):
+    path = f"/{collection}/{item['id']}"
+    expect_error(401, "DELETE", path)
+    if item["status"] not in ("processing", "rendering"):
+        call("DELETE", path, headers=auth)
+        expect_error(404, "GET", path, headers=auth)
 call("DELETE", "/sessions/current", headers=auth)
 print("OK: all responses match contract/mocks")

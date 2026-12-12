@@ -12,9 +12,14 @@ export interface Profile extends User {
   email: string;
   name: string;
   birthday: string; // YYYY-MM-DD
+  agreement: AgreementRecord | null;
 }
 
-export type SignUp = Pick<Profile, 'email' | 'username' | 'name' | 'birthday'> & { password: string };
+export const CONTENT_VERSION = '1.0';
+export type Acceptance = { accepted: true; version: typeof CONTENT_VERSION };
+export type AgreementRecord = { accepted: true; version: string; acceptedAt: ISODate };
+export type RightsRequest = 'access' | 'correction' | 'erasure' | 'restriction' | 'content';
+export type SignUp = Pick<Profile, 'email' | 'username' | 'name' | 'birthday'> & { password: string; agreement: Acceptance };
 export type SignIn = { identifier: string; password: string };
 export type Session = { profile: Profile; token: string | null };
 
@@ -117,12 +122,27 @@ export interface Mission {
   completed: boolean; // for the userId in the query
 }
 
+export interface ClipEdit {
+  shots: { videoId: string; songStartS: number; durationS: number }[];
+  aspectRatio: "original" | "9:16" | "16:9" | "1:1";
+  watermark: boolean;
+}
+
 export interface Clip {
   id: string;
   songPlayId: string;
   status: "rendering" | "ready" | "failed";
   url: string | null;
 }
+
+type Contribution = { festival: Pick<Festival, 'name' | 'startsAt'> | null };
+export type LibraryVideo = Video & Contribution;
+export type LibraryClip = Clip & Contribution & {
+  createdAt: ISODate | null;
+  thumbnailUrl: string | null;
+  durationS: number | null;
+  sourceCount: number | null;
+};
 
 export interface Dashboard {
   videos: { total: number; processing: number; accepted: number; rejected: number };

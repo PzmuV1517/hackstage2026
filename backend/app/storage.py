@@ -34,5 +34,9 @@ def get(key, path):
     s3.download_file(BUCKET, key, str(path))
 
 
+def delete(key):
+    s3.delete_object(Bucket=BUCKET, Key=key)
+
+
 def url(key):
     return key and public.generate_presigned_url("get_object", Params={"Bucket": BUCKET, "Key": key}, ExpiresIn=24 * 3600)
