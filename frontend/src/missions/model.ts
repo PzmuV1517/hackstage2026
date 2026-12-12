@@ -41,7 +41,8 @@ export function socialObjective(challenge: Challenge): Objective {
   return {
     key: 'tiktok:' + id, kind: 'tiktok', challenge, title, description,
     image: covers.get(id) ?? require('./assets/night.jpg'),
-    ...(claim ? states[claim.status] : { group: 'Discover', status: 'Available', action: 'Accept mission' }),
+    ...(claim ? states[claim.status] : { group: 'Discover', status: 'Available',
+      action: challenge.kind === 'qr' ? 'Scan QR code' : 'Accept mission' }),
   };
 }
 

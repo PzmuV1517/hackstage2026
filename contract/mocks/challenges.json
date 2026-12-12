@@ -2,6 +2,7 @@
   "items": [
     {
       "id": "cola",
+      "kind": "tiktok",
       "title": "Film the Coca-Cola stand",
       "description": "Show the Coca-Cola stand or logo, with the festival buzzing around it.",
       "brand": "Coca-Cola",
@@ -21,6 +22,7 @@
     },
     {
       "id": "trenta",
+      "kind": "tiktok",
       "title": "Trenta push-up challenge",
       "description": "Go to the Trenta pizza stand and do 5 push-ups with a Trenta pizza box on your back.",
       "brand": "Trenta",
@@ -40,6 +42,7 @@
     },
     {
       "id": "drop",
+      "kind": "tiktok",
       "title": "Catch the drop",
       "description": "Film the crowd going off on a drop at a stage.",
       "brand": null,
@@ -52,6 +55,7 @@
     },
     {
       "id": "side",
+      "kind": "tiktok",
       "title": "Film the side nobody films",
       "description": "Record the stage from the far left or far right, not from the middle.",
       "brand": null,
@@ -64,6 +68,7 @@
     },
     {
       "id": "squad",
+      "kind": "tiktok",
       "title": "Squad shot",
       "description": "Film your friends with the stage or the crowd behind you.",
       "brand": null,

@@ -16,7 +16,7 @@ type Props = { item: Objective };
 export function MissionCover({ item, expanded, featured }: Props & { expanded?: boolean; featured?: boolean }) {
   const challenge = item.kind === 'tiktok' ? item.challenge : undefined;
   const reward = challenge?.claim?.status === 'passed' ? challenge.claim.points : challenge?.points;
-  const badge = featured ? 'FEATURED' : challenge?.brand ? 'SPONSORED' : challenge ? 'TIKTOK' : 'ON SITE';
+  const badge = featured ? 'FEATURED' : challenge?.kind === 'qr' ? 'QR' : challenge?.brand ? 'SPONSORED' : challenge ? 'TIKTOK' : 'ON SITE';
   return <View style={{ width: '100%', aspectRatio: expanded ? 1.86 : featured ? 2.4 : 2.9, backgroundColor: '#17101e' }}>
     <Image source={item.image} style={styles.image} />
     <View style={[ui.between, { padding: 13 }]}>
@@ -35,6 +35,7 @@ export function Metadata({ item }: Props) {
   const site = item.kind === 'location' ? item.site : undefined;
   const estimate = site?.estimate;
   const brand = item.kind === 'tiktok' ? item.challenge.brand : null;
+  const qr = item.kind === 'tiktok' && item.challenge.kind === 'qr';
   const failed = item.kind === 'tiktok' && ['failed', 'not_found'].includes(item.challenge.claim?.status ?? '');
   const tint = failed ? color.sponsor : item.group === 'In Review' ? '#d394ff' :
     (item.status === 'Ended' || item.status === 'Upcoming') ? color.secondary : color.accent;
@@ -45,8 +46,9 @@ export function Metadata({ item }: Props) {
       <Label style={[styles.tag, { fontSize: 12, color: tint }]}>{item.status}</Label>
     </View>
     <View style={[ui.row, { gap: 5, maxWidth: '100%' }]}>
-      {site ? <MapPin size={14} color={color.silver} /> : <TikTokMark size={14} />}
-      <Label style={[styles.small, { flexShrink: 1, color: color.silver }]}>{site ? site.location : brand ? 'TikTok · ' + brand : 'TikTok'}</Label>
+      {site || qr ? <MapPin size={14} color={color.silver} /> : <TikTokMark size={14} />}
+      <Label style={[styles.small, { flexShrink: 1, color: color.silver }]}>{site ? site.location : qr ? 'Scan a QR code' :
+        brand ? 'TikTok · ' + brand : 'TikTok'}</Label>
     </View>
     {estimate && <View style={[ui.row, { gap: 4 }]}>
       <PersonWalking size={15} color={color.silver} />
@@ -87,7 +89,8 @@ export function MissionCard({ item, featured }: Props & { featured: boolean }) {
   const challenge = item.kind === 'tiktok' ? item.challenge : undefined;
   const verification = challenge?.claim && challenge.claim.status !== 'accepted';
   const next = () => {
-    if (verification && item.group === 'In Progress') router.push({ pathname: '/missions/submit', params });
+    if (challenge?.kind === 'qr') router.push({ pathname: challenge.claim ? '/missions/detail' : '/missions/scan', params });
+    else if (verification && item.group === 'In Progress') router.push({ pathname: '/missions/submit', params });
     else if (verification) router.push({ pathname: '/missions/verification', params });
     else detail();
   };
@@ -106,7 +109,7 @@ export function MissionCard({ item, featured }: Props & { featured: boolean }) {
       </View>
     </Press>
     <View style={{ paddingHorizontal: 13, paddingBottom: 13, paddingTop: 3 }}>
-      {challenge && !challenge.claim ? <Accept item={item} inCard /> :
+      {challenge && !challenge.claim && challenge.kind !== 'qr' ? <Accept item={item} inCard /> :
         <Press accessibilityLabel={item.action} onPress={next} style={[ui.control, ui.row,
           { borderWidth: 1, borderColor: featured ? '#9155ac' : '#413e46', backgroundColor: featured ? '#35203f' : '#242327' }]}>
           <Label style={{ fontFamily: fonts.medium, fontSize: 14 }}>{item.action}</Label>

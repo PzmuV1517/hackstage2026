@@ -176,7 +176,7 @@ export const getChallenges = (signal?: AbortSignal) =>
 function previewClaim(challengeId: string, status: 'accepted' | 'checking'): Challenge {
   const item = challengeList.items.find(value => value.id === challengeId);
   if (!item) throw new ApiError('Mission unavailable.');
-  return { ...item, claim: { ...challengeMock.claim, status } };
+  return { ...item, claim: { ...challengeMock.claim, status } } as Challenge;
 }
 
 export const acceptChallenge = (challengeId: string) =>
@@ -191,3 +191,5 @@ export function claimChallenge(challengeId: string, clip?: Blob | { uri: string;
 export const connectTikTok = () =>
   request<{ url: string }>('/tiktok/connect', { url: 'https://www.tiktok.com' }, { method: 'POST', session: 'required' });
 export const disconnectTikTok = () => request<void>('/tiktok', undefined, { method: 'DELETE', session: 'required' });
+export const scanChallenge = (challengeId: string, code: string) =>
+  request(`/challenges/${id(challengeId)}/scan`, challengeMock as Challenge, { method: 'POST', session: 'required', body: { code } });
