@@ -6,7 +6,7 @@ import { Press, glass } from '../../components/AnimatedTabs';
 import { Label } from '../../components/UI';
 import { color, fonts, ui } from '../../theme';
 import { clock, date } from '../../utils/time';
-import { simulationSpeed, status, walkingSpeed } from './RouteCalculator';
+import { simulationSpeed, status, walkingEstimate } from './RouteCalculator';
 import type { Navigation } from './useMissionNavigation';
 
 const small = { fontSize: 11, color: '#c4c2cf' };
@@ -23,8 +23,7 @@ export function MissionNavigationSheet({ nav, at, compact, expanded, start, rece
   const available = status(pin, at);
   const arrived = trip?.arrived;
   const total = ((trip?.previous ?? 0) + (route?.length ?? 0)) * (metresPerUnit ?? 0);
-  const left = Math.max(0, (route?.length ?? 0) - (trip?.travel ?? 0)) * (metresPerUnit ?? 0);
-  const minutes = Math.ceil(left / walkingSpeed / 60);
+  const { left, minutes, metres } = walkingEstimate((route?.length ?? 0) - (trip?.travel ?? 0), metresPerUnit ?? 0);
   const fraction = total ? (total - left) / total : arrived ? 1 : 0;
   const progress = useAnimatedStyle(() => ({ width: withTiming(100 * fraction + '%', { duration: 345 }) }));
   return <View style={{ gap: 7 }}>
@@ -50,7 +49,7 @@ export function MissionNavigationSheet({ nav, at, compact, expanded, start, rece
     {route && !arrived && <View style={[ui.row, { gap: 5 }]}>
       <Footprints size={15} color="#79b8ff" />
       <Animated.Text key={minutes} entering={FadeIn.duration(200)} style={[action, ui.number, { color: color.text }]}>
-        {minutes} min {trip ? 'left' : 'walking'} · {Math.ceil(left)} m
+        {minutes} min {trip ? 'left' : 'walking'} · {metres} m
       </Animated.Text>
       <Label style={[small, ui.number]}>{trip ? 'of ' + Math.ceil(total) + ' m · ' + Math.round(fraction * 100) + '%' : '· Via public paths'}</Label>
     </View>}

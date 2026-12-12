@@ -32,11 +32,11 @@ function Tool({ label, Icon, action, flat = false }: { label: string; Icon: Luci
 }
 
 export function Header({ panel, open, filter, change, narrow }: Panels & {
-  filter: number; change: (index: number) => void; narrow: boolean;
+  filter?: number; change?: (index: number) => void; narrow: boolean;
 }) {
-  return <View style={{ zIndex: 6, paddingTop: 6, marginBottom: -12, pointerEvents: 'box-none' }}>
+  return <View style={{ zIndex: 6, paddingTop: 6, marginBottom: change ? -12 : 0, pointerEvents: 'box-none' }}>
     <View style={{ alignSelf: 'center', width: '100%', maxWidth: 650, paddingHorizontal: narrow ? 8 : 15, gap: 9 }}>
-      <View style={[ui.between, { gap: narrow ? 5 : 12, paddingHorizontal: 3 }]}>
+      <View style={[ui.between, { gap: narrow ? 5 : 12, paddingHorizontal: 3 }, !change && { minHeight: 44 }]}>
         <Wordmark compact textOnly />
         <Press accessibilityLabel="Choose festival" onPress={() => open(panel === 'edition' ? undefined : 'edition')}
           style={[glass, ui.between, { height: 40, flex: 1, paddingHorizontal: narrow ? 6 : 12, gap: 5, borderRadius: 14 }]}>
@@ -52,13 +52,13 @@ export function Header({ panel, open, filter, change, narrow }: Panels & {
           <Bell size={18} color={color.text} />
         </View>
       </View>
-      <AnimatedTabs mode="filters" tabs={filters} index={filter} select={change} />
+      {change && filter !== undefined && <AnimatedTabs mode="filters" tabs={filters} index={filter} select={change} />}
       {panel === 'edition' && <Animated.View entering={popup} style={[card, { position: 'absolute', top: 45, right: 15, width: 250 }]}>
         <Press onPress={() => open()} style={[ui.between, { height: 54 }]}>
           <View><Label style={shortText}>{heading}</Label><Label style={ui.small}>{subtitle}</Label></View>
           <Check size={17} color={color.accent} />
         </Press>
-        <Press style={[ui.row, ui.line, { height: 42 }]} onPress={() => { open(); router.push('/organizer'); }}>
+        <Press style={[ui.row, ui.line, { height: 44 }]} onPress={() => { open(); router.push('/organizer'); }}>
           <PanelsTopLeft size={16} color={color.text} /><Label style={shortText}>Organizer dashboard</Label>
         </Press>
       </Animated.View>}

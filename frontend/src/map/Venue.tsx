@@ -32,7 +32,7 @@ export function Venue(props: Parameters<typeof useMapData>[0]) {
 
 function FestivalMap({ width, height: total, ...props }: Parameters<typeof useMapData>[0] & { width: number; height: number }) {
   const data = useMapData(props);
-  const { missionId } = useLocalSearchParams<{ missionId?: string }>();
+  const { missionId, demoLocation } = useLocalSearchParams<{ missionId?: string; demoLocation?: string }>();
   const [panel, setPanel] = useState<Panel>();
   const [filter, setFilter] = useState(0);
   const [layers, setLayers] = useState(initialLayers);
@@ -129,9 +129,17 @@ function FestivalMap({ width, height: total, ...props }: Parameters<typeof useMa
   useEffect(() => {
     if (!missionId) return;
     const pin = data.pins.find(p => p.kind === 'mission' && p.id === missionId);
-    if (pin) choose(pin);
+    if (pin) {
+      if (USE_MOCKS && demoLocation === '1' && !nav.demo) nav.changeSource(true);
+      choose(pin);
+      // Reopening the same target may leave the route unchanged. Restore its preview too.
+      if (pin.id === nav.mission?.id && nav.route) {
+        setSnap(1);
+        camera.frame(nav.route.points, stops[1]);
+      }
+    }
     setFilter(3);
-    router.setParams({ missionId: undefined });
+    router.setParams({ missionId: undefined, demoLocation: undefined });
   }, [missionId]);
 
   function changeFilter(index: number) {

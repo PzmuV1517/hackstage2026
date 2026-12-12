@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useContext, useEffect, useMemo, useState } from 'react';
 import { USE_MOCKS } from '../../api';
 import { tick } from '../../components/AnimatedTabs';
 import type { Point } from '../MapGeometry';
@@ -9,6 +9,7 @@ import { begin, demoMetresPerUnit, isMission, match, nearest, routeTo, status, s
   type Journey, type MissionPin } from './RouteCalculator';
 import { useUserLocation } from './useUserLocation';
 import { exampleStart } from './WalkingGraph';
+import { DemoSession, UpdateDemoSession } from './DemoSession';
 
 type Walk = { demo: Point; trip?: Journey; deviated?: boolean };
 const initial = { demo: exampleStart };
@@ -16,7 +17,9 @@ const initial = { demo: exampleStart };
 export function useMissionNavigation(data: MapData, enabled: boolean, explicit: MissionPin | undefined, suggest: boolean) {
   const [demo, setDemo] = useState(USE_MOCKS);
   const [gpsEnabled, setGPS] = useState(false);
-  const [walk, setWalk] = useState<Walk>(initial);
+  const session = useContext(DemoSession);
+  const updateSession = useContext(UpdateDemoSession);
+  const [walk, setWalk] = useState<Walk>({ demo: session.position });
   const [following, follow] = useState(false);
   const [notice, inform] = useState('');
   const { trip, deviated } = walk;
@@ -34,6 +37,13 @@ export function useMissionNavigation(data: MapData, enabled: boolean, explicit: 
   const mission = explicit ?? preview?.pin;
   const route = deviated ? undefined : trip?.route ?? preview?.route;
   const available = !!mission && status(mission, data.at) === 'Available';
+
+  useEffect(() => {
+    if (!USE_MOCKS) return;
+    const active = demo && mission && trip && !deviated
+      ? { id: mission.id, remaining: trip.route.length - trip.travel } : undefined;
+    updateSession({ at: data.at, position: walk.demo, active });
+  }, [data.at, walk.demo, demo, mission?.id, trip, deviated, updateSession]);
 
   function end() {
     setWalk(current => ({ demo: current.demo }));
