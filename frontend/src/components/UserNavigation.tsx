@@ -1,13 +1,14 @@
 import type { ComponentProps } from 'react';
 import type { Tabs } from 'expo-router';
 import { Platform, useWindowDimensions, View } from 'react-native';
-import { CircleUserRound, Flag, Map, SquarePlay } from 'lucide-react-native';
+import { CircleUserRound, Flag, Map, Plus, SquarePlay } from 'lucide-react-native';
 import { AnimatedTabs } from './AnimatedTabs';
 import { color } from '../theme';
 
 const tabs = [
   { path: 'map', label: 'Map', Icon: Map },
   { path: 'missions', label: 'Missions', Icon: Flag },
+  { path: 'upload', label: 'Upload', Icon: Plus },
   { path: 'replay', label: 'Replay', Icon: SquarePlay },
   { path: 'profile', label: 'Profile', Icon: CircleUserRound },
 ];

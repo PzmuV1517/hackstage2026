@@ -78,9 +78,26 @@
       ],
       "points": 80,
       "claim": null
+    },
+    {
+      "id": "demo-festival-highlights",
+      "kind": "qr",
+      "title": "Festival highlights · Demo",
+      "description": "Example completed mission for previewing Store rewards on this device.",
+      "brand": null,
+      "hashtags": [],
+      "points": 2130,
+      "claim": {
+        "status": "passed",
+        "reason": "Demo credit only. No admission or merchandise value.",
+        "postUrl": null,
+        "points": 2130,
+        "views": 0,
+        "viewPoints": 0
+      }
     }
   ],
-  "points": 320,
+  "points": 2450,
   "tiktok": {
     "connected": true,
     "username": "ana"

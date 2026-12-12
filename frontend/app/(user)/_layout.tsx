@@ -13,7 +13,8 @@ function UploadLink({ params }: { params?: object }) {
 }
 
 export default function UserLayout() {
-  const nested = usePathname().startsWith('/missions/');
+  const path = usePathname();
+  const nested = path.startsWith('/missions/') && !path.startsWith('/missions/store');
   return <DemoSessionProvider>
     <Tabs screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: color.bg } }}
       screenLayout={({ route, children }) => route.name === 'upload/index' ? <UploadLink params={route.params} /> : children}

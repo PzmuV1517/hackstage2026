@@ -11,6 +11,7 @@ import { useObjectives } from '../../../src/missions/MissionProvider';
 import { CreditCounter, CreditsIcon, LinkRow, Notice, TikTokMark } from '../../../src/missions/Shared';
 import { filters } from '../../../src/missions/model';
 import { styles } from '../../../src/missions/styles';
+import { useStore } from '../../../src/missions/store/useStore';
 import { Rise } from '../../../src/player/Media';
 import { color, fonts, ui } from '../../../src/theme';
 
@@ -50,16 +51,17 @@ function Hero() {
 
 function Summary() {
   const { list, signedOut } = useObjectives();
+  const { data } = useStore({ earnings: list?.points });
   const linked = list?.tiktok.connected;
   const narrow = useWindowDimensions().width < 375;
   const tile = [styles.surface, ui.row, { height: 70, paddingHorizontal: narrow ? 9 : 10, gap: narrow ? 6 : 7 }];
   return <View style={[ui.row, { marginTop: -23 }]}>
-    <Press accessibilityLabel="Credits Wallet" accessibilityHint={list && list.points + ' credits'}
-      style={[...tile, { flex: 1.2 }]} onPress={() => router.push('/missions/wallet')}>
+    <Press accessibilityLabel="Rewards Store" accessibilityHint={data && data.available + ' points'}
+      style={[...tile, { flex: 1.2 }]} onPress={() => router.push('/missions/store')}>
       <CreditsIcon size={narrow ? 25 : 33} />
       <View style={{ flex: 1 }}>
-        {list ? <CreditCounter value={list.points} /> : <Label style={styles.section}>{signedOut ? 'Sign in' : '—'}</Label>}
-        <Label style={styles.small}>{USE_MOCKS ? 'Demo credits' : 'Credits'}</Label>
+        {data ? <CreditCounter value={data.available} /> : <Label style={styles.section}>{signedOut ? 'Sign in' : '—'}</Label>}
+        <Label style={styles.small}>{data?.demo ? 'Store · Demo pts' : 'Store · Points'}</Label>
       </View>
       {!narrow && <ChevronRight color={color.secondary} size={15} />}
     </Press>

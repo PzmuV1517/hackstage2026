@@ -13,7 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from app import auth, storage, tiktok
+from app import auth, rewards, storage, tiktok
 from app.db import one, pool, q
 from app.festival import FESTIVAL, PERFORMANCES, SONG_PLAYS, SONGS_DIR, song_play
 from app.pipeline.filter import get_prompt, set_prompt
@@ -26,6 +26,7 @@ origins = [s.strip() for s in os.getenv("CORS_ORIGINS", "").split(",") if s.stri
 app.add_middleware(CORSMiddleware, allow_origins=origins or ["http://localhost:8081", "http://127.0.0.1:8081"],
                    allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
 app.include_router(auth.router)
+app.include_router(rewards.router)
 app.mount("/media/songs", StaticFiles(directory=SONGS_DIR), name="songs")
 MAX_UPLOAD = 1024**3  # 1 GiB
 
@@ -349,7 +350,7 @@ def challenges(bg: BackgroundTasks, user=Depends(auth.current_user)):
     claims = {c["challenge_id"]: c for c in q("SELECT * FROM claims WHERE user_id = %s", user["id"])}
     bg.add_task(tiktok.refresh_views, user["id"])
     return {"items": [challenge_out(c, claims.get(c["id"])) for c in tiktok.CHALLENGES.values()],
-            "points": sum(c["points"] + c["view_points"] for c in claims.values()),
+            "points": sum(c["points"] + c["view_points"] for c in claims.values() if c["status"] == "passed"),
             "tiktok": {"connected": bool(me["tiktok_username"]), "username": me["tiktok_username"]}}
 
 
@@ -361,7 +362,11 @@ def own_claim(user, id):
 @app.post("/api/challenges/{id}/accept")
 def accept_challenge(id: str, user=Depends(auth.current_user)):
     c, claim = own_claim(user, id)
-    claim = claim or one("INSERT INTO claims (user_id, challenge_id) VALUES (%s, %s) RETURNING *", user["id"], id)
+    if not claim:
+        claim = one("""INSERT INTO claims (user_id, challenge_id) VALUES (%s, %s)
+                       ON CONFLICT (user_id, challenge_id) DO NOTHING RETURNING *""", user["id"], id)
+        if not claim:
+            _, claim = own_claim(user, id)
     return challenge_out(c, claim)
 
 
@@ -394,22 +399,27 @@ def claim_challenge(id: str, bg: BackgroundTasks, file: UploadFile | None = None
         raise HTTPException(409, "Accept the challenge first, then post it on TikTok.")
     if claim["status"] in ("checking", "passed"):
         return challenge_out(c, claim)
-    if id in tiktok.FAKE:  # demo rig: no TikTok, no VLM, approved after a short "checking"
-        claim = one("UPDATE claims SET status = 'checking', reason = NULL WHERE id = %s RETURNING *", claim["id"])
-        bg.add_task(tiktok.fake_verify, claim["id"])
-        return challenge_out(c, claim)
-    if not one("SELECT tiktok_account_id FROM users WHERE id = %s", user["id"])["tiktok_account_id"]:
+    fake = id in tiktok.FAKE
+    if not fake and not one("SELECT tiktok_account_id FROM users WHERE id = %s", user["id"])["tiktok_account_id"]:
         raise HTTPException(409, "Connect your TikTok account first.")
     clip = None
-    if file:  # the video they posted: TikTok only gives us the cover, so this is what the VLM judges
+    if file and not fake:  # the video they posted: TikTok only gives us the cover, so this is what the VLM judges
         if not (file.content_type or "").startswith("video/"):
             raise HTTPException(415, "Add the video you posted.")
         with tempfile.NamedTemporaryFile(suffix=os.path.splitext(file.filename or "")[1] or ".mp4", delete=False) as tmp:
             shutil.copyfileobj(file.file, tmp)
         clip = tmp.name
-    clip = clip or tiktok.demo_clip(id)
-    claim = one("UPDATE claims SET status = 'checking', reason = NULL WHERE id = %s RETURNING *", claim["id"])
-    bg.add_task(tiktok.verify, claim["id"], clip)
+    # Concurrent requests must never reopen a verified award or start duplicate checks.
+    claim = one("""UPDATE claims SET status = 'checking', reason = NULL
+                   WHERE id = %s AND status NOT IN ('checking', 'passed') RETURNING *""", claim["id"])
+    if not claim:
+        if clip:
+            os.unlink(clip)
+        return challenge_out(c, own_claim(user, id)[1])
+    if fake:
+        bg.add_task(tiktok.fake_verify, claim["id"])
+    else:
+        bg.add_task(tiktok.verify, claim["id"], clip or tiktok.demo_clip(id))
     return challenge_out(c, claim)
 
 
