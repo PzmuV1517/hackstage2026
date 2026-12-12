@@ -34,8 +34,9 @@ FALLBACK_CUT_S = 2.0  # when no beat is found
 MIN_SHOT_S = 0.5  # never cut to a camera that can't hold this long
 LIVE_MIN = 0.6  # clarity: chroma similarity of the camera's sound with the studio track (live phone audio peaks ~0.6-0.8)
 LIVE_MAX_CLIPPED = 0.002  # share of clipped samples above which the camera's sound counts as distorted
-LIVE_SHARE = 0.15  # at most this much of the clip uses live sound
-LIVE_BEATS = 4  # a live moment lasts one bar
+LIVE_SHARE = 0.30  # at most this much of the clip uses live sound
+LIVE_BEATS = 8  # a live moment lasts two bars
+MAX_SHORT = 3  # live moments cut short (camera or shot ends before LIVE_BEATS): at most this many per clip
 LIVE_IN_S, LIVE_OUT_S = 0.01, 0.15  # punch in to the real stage, ease back out to the studio track
 LIVE_GAIN = 2.0  # +6 dB over the studio level, soft-limited: the real stage hits harder
 PRE_S = 0.45  # muffle the studio track this long before the hit (about a beat)
@@ -199,15 +200,18 @@ def clarity(cam, song, vs, t, d):
 
 
 def pick_live(cands, clip_s):
-    """cands: [(t, duration, clarity, clipped share, impact, ...)] one-bar pieces starting at cuts. -> the pieces that
-    use live sound: clear and undistorted, biggest impact first, not overlapping, up to LIVE_SHARE of the clip."""
-    picked, total = [], 0.0
+    """cands: [(t, duration, clarity, clipped share, impact, path, video start, short)] live pieces starting on bar
+    lines. -> the pieces that use live sound: clear and undistorted, biggest impact first, not overlapping, up to
+    LIVE_SHARE of the clip, at most MAX_SHORT of them cut short."""
+    picked, total, shorts = [], 0.0, 0
     for c in sorted(cands, key=lambda c: -c[4]):
         t, d, clear, clipped = c[:4]
+        short = len(c) > 7 and c[7]
         if (clear >= LIVE_MIN and clipped <= LIVE_MAX_CLIPPED and total + d <= LIVE_SHARE * clip_s
-                and all(t + d <= p[0] or p[0] + p[1] <= t for p in picked)):
+                and (not short or shorts < MAX_SHORT) and all(t + d <= p[0] or p[0] + p[1] <= t for p in picked)):
             picked.append(c)
             total += d
+            shorts += short
     return sorted(picked)
 
 
@@ -265,16 +269,17 @@ def render_clip(song_play, segments_by_video, out_path):
             cam_chroma[path] = chroma(load_audio(path))
         for t in [t0] + [b for b in bars if t0 + 0.3 < b < t0 + d0 - 0.8]:
             after = [b for b in beats if t + 0.05 < b <= t0 + d0]
-            d = (after[LIVE_BEATS - 1] if len(after) >= LIVE_BEATS else t0 + d0) - t
+            short = len(after) < LIVE_BEATS
+            d = (t0 + d0 if short else after[LIVE_BEATS - 1]) - t
             if d < 0.8:
                 continue
             vs = vs0 + (t - t0)
             live = pcm(path, vs, d)
             clipped = float((np.abs(live) >= 0.98).mean()) if len(live) else 1.0
             cands.append((t, d, clarity(cam_chroma[path], song_chroma, vs, t, d), clipped,
-                          float(impact(t)) + (CUT_BONUS if t == t0 else 0.0), path, vs))
+                          float(impact(t)) + (CUT_BONUS if t == t0 else 0.0), path, vs, short))
     live = pick_live(cands, end - start)
-    audio = mix(pcm(song_play["audioPath"], start, end - start), [(t, pcm(path, v, d)) for t, d, _, _, _, path, v in live], start)
+    audio = mix(pcm(song_play["audioPath"], start, end - start), [(t, pcm(path, v, d)) for t, d, _, _, _, path, v, _ in live], start)
 
     fit = f"scale={W}:{H}:force_original_aspect_ratio=decrease,pad={W}:{H}:(ow-iw)/2:(oh-ih)/2,fps=30,setsar=1"
     with tempfile.TemporaryDirectory() as tmp:
@@ -329,8 +334,11 @@ if __name__ == "__main__":  # self-check: python3 -m app.pipeline.clips (from ba
     # live sound: clear + undistorted only, loudest first, capped at LIVE_SHARE
     cands = [(0, 2.0, 0.80, 0.0, 0.9), (2, 2.0, 0.50, 0.0, 1.0), (4, 2.0, 0.90, 0.05, 1.0), (6, 2.0, 0.70, 0.0, 0.5),
              (8, 2.0, 0.75, 0.0, 0.7), (1, 2.0, 0.95, 0.0, 0.95)]
-    got = [c[0] for c in pick_live(cands, 27)]
-    assert got == [1, 8], got  # 2 unclear, 4 distorted, 0 overlaps the bigger hit 1; 15% of 27 s = 4 s -> two pieces
+    got = [c[0] for c in pick_live(cands, 13.4)]
+    assert got == [1, 8], got  # 2 unclear, 4 distorted, 0 overlaps the bigger hit 1; 30% of 13.4 s = 4 s -> two pieces
+    shorts = [(10 * i, 1.0, 0.9, 0.0, 1.0 - i / 10, None, 0, True) for i in range(6)] + [(100, 3.7, 0.9, 0.0, 0.1, None, 0, False)]
+    got = pick_live(shorts, 1000)
+    assert sum(c[7] for c in got) == MAX_SHORT and any(not c[7] for c in got), got  # at most 3 short ones, full ones still allowed
     studio = np.full((AR, 2), 0.05, np.float32)
     out = mix(studio, [(0.6, np.full((AR // 4, 2), 0.01, np.float32))], 0.0)
     want = np.tanh(0.05 * LIVE_GAIN)
