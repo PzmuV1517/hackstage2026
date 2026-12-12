@@ -13,7 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from app import auth, storage, tiktok
+from app import auth, replay, storage, tiktok
 from app.db import one, pool, q
 from app.festival import FESTIVAL, PERFORMANCES, SONG_PLAYS, SONGS_DIR, song_play
 from app.pipeline.filter import get_prompt, set_prompt
@@ -215,6 +215,29 @@ def moderate_video(id: str, body: Moderation):
 
 
 # --- multicam, missions, clips ---
+
+@app.get("/api/replay")
+def replay_moments():
+    """Moments built from the accepted uploads (see app/replay.py), newest first."""
+    rows = q("""SELECT v.id, u.username, v.x, v.y, v.captured_at, v.duration_s, v.thumb_key, COALESCE(v.preview_key, v.storage_key) AS media,
+                       (SELECT s.song_play_id FROM segments s WHERE s.video_id = v.id ORDER BY s.duration_s DESC LIMIT 1) AS song
+                FROM videos v JOIN users u ON u.id = v.user_id WHERE v.status = 'accepted'""")
+    videos = [{"id": r["id"], "capturedAt": r["captured_at"], "x": r["x"], "y": r["y"], "songPlayId": r["song"], "row": r} for r in rows]
+    items = []
+    for members in replay.group(videos):
+        title, stage, start, end = replay.describe(members)
+        tz = datetime.fromisoformat(FESTIVAL["startsAt"]).tzinfo  # festival wall-clock time, not UTC
+        start, end = start and start.astimezone(tz), end and end.astimezone(tz)
+        song = members[0]["songPlayId"] if members[0]["songPlayId"] in SONG_PLAYS else None
+        items.append({"id": ("song:" + song) if song else "moment:" + members[0]["id"], "title": title, "stage": stage,
+                      "startsAt": start, "endsAt": end, "songPlayId": song,
+                      "videos": [{"videoId": v["id"], "username": v["row"]["username"], "capturedAt": v["capturedAt"] and v["capturedAt"].astimezone(tz),
+                                  "durationS": v["row"]["duration_s"], "url": storage.url(v["row"]["media"]),
+                                  "thumbnailUrl": storage.url(v["row"]["thumb_key"])}
+                                 for v in sorted(members, key=lambda v: v["capturedAt"].timestamp() if v["capturedAt"] else 0)]})
+    items.sort(key=lambda m: m["startsAt"].timestamp() if m["startsAt"] else 0, reverse=True)
+    return {"items": items}
+
 
 @app.get("/api/song-plays/{id}/multicam")
 def multicam(id: str):

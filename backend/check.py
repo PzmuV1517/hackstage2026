@@ -117,6 +117,7 @@ check("/map?at=2026-07-10T23:38:00%2B03:00&windowS=300", "map.json")
 check("/activity?from=2026-07-10T23:30:00%2B03:00&to=2026-07-11T00:00:00%2B03:00&bucketS=60", "activity.json")
 check(f"/song-plays/{sp}/multicam", "multicam.json")
 check("/missions?userId=" + user["id"], "missions.json")
+check("/replay", "replay.json")
 check("/dashboard", "dashboard.json")
 try:
     check("/vision-settings", "vision-settings.json")
