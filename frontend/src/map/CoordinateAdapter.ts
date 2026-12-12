@@ -1,5 +1,5 @@
 import type { Festival, MapSnapshot, Mission, Performance } from '../../../contract/types';
-import { places, type Landmark, type Point } from './MapGeometry';
+import { H, W, places, type Landmark, type Point } from './MapGeometry';
 
 export type Recording = MapSnapshot['videos'][number];
 export type Pin = Landmark
@@ -20,9 +20,15 @@ export function demoProjection(festival: Festival, mock: boolean) {
   });
 }
 
+// Live 2026 data: the API's normalized x/y are fractions of this plan (backend/app/festival.json uses the same
+// frame). A demo registration, not a surveyed GPS fit; see SOURCES.md.
+const plan = (point: Point) => ({ x: point.x * W, y: point.y * H });
+
 export function mapPins(festival: Festival, mock: boolean, videos: Recording[], missions: Mission[], shows: Performance[]): Pin[] {
-  const project = demoProjection(festival, mock);
+  const live = !mock && festival.startsAt.startsWith('2026-');
+  const project = demoProjection(festival, mock) ?? (live ? plan : undefined);
   if (!project) return places;
+  const units = live ? W : demoUnits;
   const songs = shows.flatMap(show => show.setlist);
   return [
     ...places,
@@ -32,7 +38,7 @@ export function mapPins(festival: Festival, mock: boolean, videos: Recording[], 
     })),
     ...missions.map(mission => ({
       ...project(mission), kind: 'mission' as const, id: mission.id, mission, name: mission.title,
-      radius: mission.radius * demoUnits,
+      radius: mission.radius * units,
       location: festival.places.find(p => p.x === mission.x && p.y === mission.y)?.name,
     })),
   ];
