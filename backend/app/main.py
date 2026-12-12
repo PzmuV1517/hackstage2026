@@ -16,6 +16,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from app import storage
 from app.db import one, q
 from app.festival import FESTIVAL, PERFORMANCES, SONG_PLAYS, SONGS_DIR, song_play
+from app.pipeline.missions import missions_for_user
 from app.pipeline.run import process_clip, process_video
 
 app = FastAPI(title="hackstage2026 API")
@@ -123,8 +124,8 @@ def activity(start: datetime = Query(alias="from"), to: datetime = Query(), buck
 @app.post("/api/videos", status_code=202)
 def upload_video(bg: BackgroundTasks, file: UploadFile, missionId: str | None = Form(None), x_user_id: str = Header()):
     user = user_from(x_user_id)
-    if missionId:
-        need(one("SELECT 1 FROM missions WHERE id = %s", missionId), "unknown missionId")
+    if missionId and not one("SELECT 1 FROM missions WHERE id = %s", missionId):
+        missionId = None  # generated missions aren't in the table; completion is computed from the video itself
     if not (file.content_type or "").startswith("video/"):
         raise HTTPException(415, "file must be a video")
     ext = os.path.splitext(file.filename or "")[1].lower() or ".mp4"
@@ -187,10 +188,9 @@ def multicam(id: str):
 
 @app.get("/api/missions")
 def missions(userId: str | None = None):
-    rows = q("""SELECT m.*, EXISTS (SELECT 1 FROM videos v WHERE v.mission_id = m.id AND v.user_id = %s AND v.status = 'accepted') AS completed
-                FROM missions m ORDER BY m.starts_at""", userId)
-    return {"items": [{"id": r["id"], "title": r["title"], "x": r["x"], "y": r["y"], "radius": r["radius"],
-                       "startsAt": r["starts_at"], "endsAt": r["ends_at"], "completed": r["completed"]} for r in rows]}
+    # Generated per user for the current 10-minute tick (DEMO_NOW replays the festival); empty when no show is on.
+    videos = [video_out(r) for r in q(VIDEO_SQL + " WHERE v.status = 'accepted'")]
+    return {"items": missions_for_user(userId, FESTIVAL, PERFORMANCES, videos)}
 
 
 class NewClip(BaseModel):

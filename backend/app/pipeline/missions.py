@@ -335,7 +335,7 @@ def _tick(at) -> datetime:
 
 
 def _t(s) -> datetime:
-    return datetime.fromisoformat(s)
+    return s if isinstance(s, datetime) else datetime.fromisoformat(s)  # DB rows carry datetimes, mocks carry strings
 
 
 def _dist(a, b) -> float:
