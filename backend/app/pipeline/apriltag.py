@@ -11,14 +11,14 @@ from collections import Counter
 
 import cv2
 
-# tag id -> (name, lat, lng). Demo positions = the places of contract/mocks/festival.json.
+# tag id -> (name, lat, lng). Demo positions = the stages/places of backend/app/festival.json (2026 bounds).
 TAGS = {
-    0: ("Main Stage", 43.95295, 28.6370),
-    1: ("Second Stage", 43.9498, 28.6405),
-    2: ("Coca-Cola stand", 43.95015, 28.6340),
-    3: ("Food court", 43.9484, 28.6355),
-    4: ("VIP deck", 43.95225, 28.6395),
-    5: ("Main entrance", 43.94735, 28.6370),
+    0: ("Main Stage", 43.96665, 28.6425),
+    1: ("Second Stage", 43.9626, 28.64705),
+    2: ("Coca-Cola stand", 43.96305, 28.6386),
+    3: ("Food court", 43.9608, 28.64055),
+    4: ("VIP deck", 43.96575, 28.64575),
+    5: ("Main entrance", 43.95945, 28.6425),
 }
 SAMPLE_S = 0.5  # look at one frame every half second
 

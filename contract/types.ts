@@ -50,7 +50,8 @@ export type RejectReason =
   | "not_festival"
   | "no_song_match"
   | "duplicate"
-  | "moderated";
+  | "moderated"
+  | "processing_failed";
 
 export interface Video {
   id: string;
