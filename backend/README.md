@@ -18,3 +18,15 @@ docker compose logs -f api
 - Studio tracks: put `<songPlayId>.mp3` in `data/songs/` (not in git).
 - Festival map, schedule and setlists: `app/festival.json`.
 - Docker Hub stuck on `Pulling fs layer`? Pull through Google's mirror: `docker pull mirror.gcr.io/library/python:3.12-slim && docker tag mirror.gcr.io/library/python:3.12-slim python:3.12-slim`.
+
+## Full demo (API + web app + seeded videos)
+
+```sh
+docker compose up -d --build          # db, SeaweedFS, API :8000 and the Expo web app :8081 (real API, no mocks)
+# one account per camera, then one clip each (planted-metadata demo clips, kept outside git)
+SEED_PASSWORD=festival2026 python3 seed.py <folder> <username>
+```
+
+- Web app: http://localhost:8081, sign in as `demo` / `festival2026` (or ana, mihai, ioana, radu, elena, tudor).
+- The map opens on `DEMO_TIME` (default 2026-07-11 00:30, the E85 set); missions use the same moment (`DEMO_NOW`).
+- `seed.py` reads the password from `SEED_PASSWORD`, otherwise it asks.

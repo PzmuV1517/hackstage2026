@@ -13,14 +13,14 @@
       {
         "id": "st_main",
         "name": "Main Stage",
-        "x": 0.5,
-        "y": 0.15
+        "x": 0.2139,
+        "y": 0.7765
       },
       {
         "id": "st_2",
-        "name": "Second Stage",
-        "x": 0.85,
-        "y": 0.6
+        "name": "Essence Stage",
+        "x": 0.9389,
+        "y": 0.298
       }
     ],
     "places": [
@@ -28,29 +28,29 @@
         "id": "pl_coke",
         "name": "Coca-Cola stand",
         "kind": "sponsor",
-        "x": 0.2,
-        "y": 0.55
+        "x": 0.2954,
+        "y": 0.3431
       },
       {
         "id": "pl_food",
         "name": "Food court",
         "kind": "food",
-        "x": 0.35,
-        "y": 0.8
+        "x": 0.6491,
+        "y": 0.4363
       },
       {
         "id": "pl_vip",
         "name": "VIP deck",
         "kind": "vip",
-        "x": 0.75,
-        "y": 0.25
+        "x": 0.0759,
+        "y": 0.5578
       },
       {
         "id": "pl_gate",
         "name": "Main entrance",
         "kind": "entrance",
-        "x": 0.5,
-        "y": 0.95
+        "x": 0.062,
+        "y": 0.1343
       }
     ]
   },
@@ -321,19 +321,19 @@
     },
     {
       "id": "dontoliver",
-      "stageId": "st_2",
+      "stageId": "st_main",
       "artist": "Don Toliver",
-      "startsAt": "2026-07-10T23:45:00+03:00",
-      "endsAt": "2026-07-10T23:47:33+03:00",
+      "startsAt": "2026-07-11T00:30:00+03:00",
+      "endsAt": "2026-07-11T00:32:33+03:00",
       "setlist": [
         {
           "id": "dontoliver_01",
           "title": "E85",
-          "startsAt": "2026-07-10T23:45:00+03:00",
+          "startsAt": "2026-07-11T00:30:00+03:00",
           "durationS": 153
         }
       ]
     }
   ],
-  "_todo": "Setlists from setlist.fm; song start times are ESTIMATES (show start from the Euronews schedule + fixed song length) until the vision/videos annotations give real ones. Bounds centred on the demo clips' GPS; stage/place x,y still approximate. DEMO ONLY: the Don Toliver performance is invented to host the E85 test clips (TikTok videos with planted metadata)."
+  "_todo": "Stage/place x,y are fractions of the 2026 site plan drawn in frontend/src/map (1080x1020, see SOURCES.md); GPS -> x,y is linear through 'bounds', a DEMO registration, not surveyed. Setlists from setlist.fm with ESTIMATED song times. DEMO ONLY: the Don Toliver performance (Main Stage, 00:30, in the gap after Ski Mask The Slump God) is invented to host the E85 test clips (TikToks with planted metadata)."
 }

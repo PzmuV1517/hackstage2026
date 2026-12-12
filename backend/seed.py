@@ -4,6 +4,7 @@ Prints each video's final status so you can see which files lack metadata."""
 import getpass
 import json
 import mimetypes
+import os
 import sys
 import time
 import urllib.request
@@ -19,7 +20,7 @@ def call(path, data=None, headers={}):
         return json.load(r)
 
 
-login = {"identifier": user, "password": getpass.getpass(f"Password for {user}: ")}
+login = {"identifier": user, "password": os.environ.get("SEED_PASSWORD") or getpass.getpass(f"Password for {user}: ")}
 token = call("/sessions", json.dumps(login).encode(), {"Content-Type": "application/json"})["token"]
 auth = {"Authorization": "Bearer " + token}
 ids = {}

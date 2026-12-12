@@ -26,11 +26,29 @@ services:
       S3_ENDPOINT: ${S3_ENDPOINT:-http://seaweedfs:8333}
       S3_PUBLIC_ENDPOINT: ${S3_PUBLIC_ENDPOINT:-http://localhost:8333}
       PUBLIC_API_URL: ${PUBLIC_API_URL:-http://localhost:8000}
-      DEMO_NOW: ${DEMO_NOW-2026-07-10T23:30:00+03:00}  # replay the festival clock for missions; set empty for real time
+      DEMO_NOW: ${DEMO_NOW-2026-07-11T00:30:00+03:00}  # replay the festival clock for missions; set empty for real time
     volumes: [.:/app]
     depends_on:
       db: { condition: service_healthy }
       seaweedfs: { condition: service_started }
+
+  # The Expo web app against this API (real accounts, uploads and media; no mocks). Open http://localhost:8081
+  web:
+    image: node:22-slim
+    working_dir: /repo/frontend
+    command: sh -c "npm ci --no-audit --no-fund --loglevel=error && npx expo start --web --port 8081"
+    ports: ["8081:8081"]
+    environment:
+      CI: "1"  # no interactive prompts
+      EXPO_PUBLIC_USE_MOCKS: "false"
+      EXPO_PUBLIC_API_URL: ${PUBLIC_API_URL:-http://localhost:8000}
+      EXPO_PUBLIC_VISION_URL: ${VISION_URL_PUBLIC:-http://localhost:8001}
+      EXPO_PUBLIC_DEMO_TIME: ${DEMO_TIME:-2026-07-11T00:30:00+03:00}
+    volumes:
+      - ../frontend:/repo/frontend
+      - ../contract:/repo/contract:ro
+      - web_modules:/repo/frontend/node_modules  # linux modules, separate from the host's
+    depends_on: [api]
 
   # Public access via Cloudflare: `docker compose --profile tunnel up -d` with TUNNEL_TOKEN in .env.
   # In the Cloudflare dashboard route api.<domain> -> http://api:8000 and media.<domain> -> http://seaweedfs:8333,
@@ -42,4 +60,4 @@ services:
     profiles: [tunnel]
     depends_on: [api, seaweedfs]
 
-volumes: { db: {}, weed: {} }
+volumes: { db: {}, weed: {}, web_modules: {} }

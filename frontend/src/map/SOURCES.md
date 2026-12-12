@@ -20,6 +20,8 @@ The contract fixtures describe July 2025, including just one map snapshot at 22:
 
 Before enabling live spatial layers, supply edition-specific normalized stage, mission, place and accepted video coordinates, matching performance and song IDs, real thumbnails and time windows. Confirm coordinate axes, bounds and registration against several non-collinear plan landmarks, including the main stage and gates. The current backend has 2026 bounds but repeats the mock stage positions. GPS bounds alone cannot align this diagram. Replace the projection and stage ID mapping once calibrated. Until then live positions are withheld, and the expanded timeline lists available video IDs.
 
+Demo registration (December 2026): for live 2026 data the API's normalized x/y are read as fractions of this plan (x·1080, y·1020), and `backend/app/festival.json` places stages and places in that frame (Main Stage A = 0.214, 0.776). The backend maps GPS to x/y linearly through the festival bounds, so planted demo GPS lands on the plan. This is not a surveyed fit and must be replaced before real positions are shown.
+
 ## Mission navigation
 
 The annotated Crowdly screenshot places the example at about (516,434) in a displayed plan from (24,230) to (610,783). This becomes (906,376) in the shared world. The 2025 fixture’s available mission projects to (438,516). Its accessible approach is approximately (431,506) on the public path inside the fixture radius. The underlying mission ID and coordinates stay unchanged.

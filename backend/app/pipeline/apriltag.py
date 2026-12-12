@@ -13,12 +13,12 @@ import cv2
 
 # tag id -> (name, lat, lng). Demo positions = the stages/places of backend/app/festival.json (2026 bounds).
 TAGS = {
-    0: ("Main Stage", 43.96665, 28.6425),
-    1: ("Second Stage", 43.9626, 28.64705),
-    2: ("Coca-Cola stand", 43.96305, 28.6386),
-    3: ("Food court", 43.9608, 28.64055),
-    4: ("VIP deck", 43.96575, 28.64575),
-    5: ("Main entrance", 43.95945, 28.6425),
+    0: ("Main Stage", 43.961012, 28.638781),
+    1: ("Essence Stage", 43.965318, 28.648206),
+    2: ("Coca-Cola stand", 43.964912, 28.63984),
+    3: ("Food court", 43.964073, 28.644438),
+    4: ("VIP deck", 43.96298, 28.636987),
+    5: ("Main entrance", 43.966791, 28.636806),
 }
 SAMPLE_S = 0.5  # look at one frame every half second
 
