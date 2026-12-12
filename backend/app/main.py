@@ -8,12 +8,12 @@ from typing import Literal
 from fastapi import BackgroundTasks, Depends, FastAPI, Form, HTTPException, Query, Request, Response, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from app import auth, storage
+from app import auth, storage, tiktok
 from app.db import one, pool, q
 from app.festival import FESTIVAL, PERFORMANCES, SONG_PLAYS, SONGS_DIR, song_play
 from app.pipeline.filter import get_prompt, set_prompt
@@ -322,3 +322,89 @@ def get_vision_settings():
 def put_vision_settings(body: VisionSettings):
     # TODO(auth): organizer only
     return vision_settings(set_prompt, body.prompt)
+
+
+# --- TikTok challenges (users post natively on TikTok; we read the post back through Zernio) ---
+
+APP_URL = os.environ.get("APP_URL", "http://localhost:8081").rstrip("/")
+
+
+@app.on_event("startup")
+def release_interrupted_checks():
+    # Checks run as background tasks in this process: a restart kills them mid-way. Let the user tap again.
+    q("""UPDATE claims SET status = 'not_found', reason = 'The check was interrupted. Tap “I posted it” again.'
+         WHERE status = 'checking'""")
+
+
+def challenge_out(c, claim):
+    return {"id": c["id"], "title": c["title"], "description": c["description"], "brand": c["brand"],
+            "hashtags": c["hashtags"], "points": c["points"],
+            "claim": claim and {"status": claim["status"], "reason": claim["reason"], "postUrl": claim["post_url"],
+                                "points": claim["points"], "views": claim["views"], "viewPoints": claim["view_points"]}}
+
+
+@app.get("/api/challenges")
+def challenges(bg: BackgroundTasks, user=Depends(auth.current_user)):
+    me = one("SELECT tiktok_username FROM users WHERE id = %s", user["id"])
+    claims = {c["challenge_id"]: c for c in q("SELECT * FROM claims WHERE user_id = %s", user["id"])}
+    bg.add_task(tiktok.refresh_views, user["id"])
+    return {"items": [challenge_out(c, claims.get(c["id"])) for c in tiktok.CHALLENGES.values()],
+            "points": sum(c["points"] + c["view_points"] for c in claims.values()),
+            "tiktok": {"connected": bool(me["tiktok_username"]), "username": me["tiktok_username"]}}
+
+
+def own_claim(user, id):
+    c = need(tiktok.CHALLENGES.get(id), "unknown challenge")
+    return c, one("SELECT * FROM claims WHERE user_id = %s AND challenge_id = %s", user["id"], id)
+
+
+@app.post("/api/challenges/{id}/accept")
+def accept_challenge(id: str, user=Depends(auth.current_user)):
+    c, claim = own_claim(user, id)
+    claim = claim or one("INSERT INTO claims (user_id, challenge_id) VALUES (%s, %s) RETURNING *", user["id"], id)
+    return challenge_out(c, claim)
+
+
+@app.post("/api/challenges/{id}/claim", status_code=202)
+def claim_challenge(id: str, bg: BackgroundTasks, file: UploadFile | None = None, user=Depends(auth.current_user)):
+    c, claim = own_claim(user, id)
+    if not claim:
+        raise HTTPException(409, "Accept the challenge first, then post it on TikTok.")
+    if claim["status"] in ("checking", "passed"):
+        return challenge_out(c, claim)
+    if not one("SELECT tiktok_account_id FROM users WHERE id = %s", user["id"])["tiktok_account_id"]:
+        raise HTTPException(409, "Connect your TikTok account first.")
+    clip = None
+    if file:  # the video they posted: TikTok only gives us the cover, so this is what the VLM judges
+        if not (file.content_type or "").startswith("video/"):
+            raise HTTPException(415, "Add the video you posted.")
+        with tempfile.NamedTemporaryFile(suffix=os.path.splitext(file.filename or "")[1] or ".mp4", delete=False) as tmp:
+            shutil.copyfileobj(file.file, tmp)
+        clip = tmp.name
+    clip = clip or tiktok.demo_clip(id)
+    claim = one("UPDATE claims SET status = 'checking', reason = NULL WHERE id = %s RETURNING *", claim["id"])
+    bg.add_task(tiktok.verify, claim["id"], clip)
+    return challenge_out(c, claim)
+
+
+@app.post("/api/tiktok/connect")
+def tiktok_connect(user=Depends(auth.current_user)):
+    u = one("SELECT id, zernio_profile_id FROM users WHERE id = %s", user["id"])
+    try:
+        return {"url": tiktok.connect_url(u, os.environ.get("PUBLIC_API_URL", "http://localhost:8000") + "/api/tiktok/callback")}
+    except RuntimeError as e:
+        raise HTTPException(503, str(e))
+
+
+@app.get("/api/tiktok/callback")
+def tiktok_callback(profileId: str = "", accountId: str = "", username: str = "", error: str = ""):
+    # ponytail: trusts Zernio's redirect params (profileId is ours, per user); verify the account with Zernio if abused
+    if error or not accountId or not one("""UPDATE users SET tiktok_account_id = %s, tiktok_username = %s
+                                            WHERE zernio_profile_id = %s RETURNING id""", accountId, username, profileId):
+        return RedirectResponse(APP_URL + "/upload?tiktok=error")
+    return RedirectResponse(APP_URL + "/upload?tiktok=connected")
+
+
+@app.delete("/api/tiktok", status_code=204)
+def tiktok_disconnect(user=Depends(auth.current_user)):
+    q("UPDATE users SET tiktok_account_id = NULL, tiktok_username = NULL WHERE id = %s", user["id"])

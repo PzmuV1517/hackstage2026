@@ -1,0 +1,19 @@
+{
+  "id": "cola",
+  "title": "Film the Coca-Cola stand",
+  "description": "Show the Coca-Cola stand or logo, with the festival buzzing around it.",
+  "brand": "Coca-Cola",
+  "hashtags": [
+    "#BeachPlease",
+    "#CocaColaSpot"
+  ],
+  "points": 150,
+  "claim": {
+    "status": "accepted",
+    "reason": null,
+    "postUrl": null,
+    "points": 0,
+    "views": 0,
+    "viewPoints": 0
+  }
+}

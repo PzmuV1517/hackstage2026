@@ -1,4 +1,5 @@
 import type {
+  Challenge, ChallengeList,
   Acceptance, ActivityBucket, Clip, ClipEdit, Dashboard, Festival, ISODate, LibraryClip, LibraryVideo, MapSnapshot, Mission, RightsRequest,
   Multicam, Performance, Profile, Session, SignIn, SignUp, User, Video, VideoStatus, VisionSettings,
 } from '../../contract/types';
@@ -8,6 +9,8 @@ import { demoAccept, demoLogin, demoRestore, demoSignOut } from './player/demoAc
 import { shift } from './utils/time';
 import { replayTime, syncFestivalClock } from './map/festivalTime';
 import user from '../../contract/mocks/user.json';
+import challengeList from '../../contract/mocks/challenges.json';
+import challengeMock from '../../contract/mocks/challenge.json';
 import festival from '../../contract/mocks/festival.json';
 import performances from '../../contract/mocks/performances.json';
 import snapshot from '../../contract/mocks/map.json';
@@ -165,3 +168,16 @@ export const moderateVideo = (videoId: string, status: 'accepted' | 'rejected') 
 export const getVisionSettings = () => request<VisionSettings>('/vision-settings', visionSettings);
 export const saveVisionSettings = (prompt: string) =>
   request<VisionSettings>('/vision-settings', visionSettings, { method: 'PUT', body: { prompt } });
+
+export const getChallenges = (signal?: AbortSignal) =>
+  request('/challenges', challengeList as ChallengeList, { session: 'required', signal });
+export const acceptChallenge = (challengeId: string) =>
+  request(`/challenges/${id(challengeId)}/accept`, challengeMock as Challenge, { method: 'POST', session: 'required' });
+export function claimChallenge(challengeId: string, clip?: Blob | { uri: string; name: string; type: string }) {
+  const body = new FormData();
+  if (clip) body.append('file', clip as Blob); // TikTok only shares the cover: the posted clip is what gets judged
+  return request(`/challenges/${id(challengeId)}/claim`, challengeMock as Challenge, { method: 'POST', session: 'required', body });
+}
+export const connectTikTok = () =>
+  request<{ url: string }>('/tiktok/connect', { url: 'https://www.tiktok.com' }, { method: 'POST', session: 'required' });
+export const disconnectTikTok = () => request<void>('/tiktok', undefined, { method: 'DELETE', session: 'required' });

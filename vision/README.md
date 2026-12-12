@@ -6,7 +6,7 @@ Decides whether an uploaded video is usable festival footage and tags what is in
 upload → backend: pipeline/run.py → filter.py ──POST video──▶ vision/api.py :8001 ──12 frames──▶ vLLM :8000 (GPU PC, Qwen3-VL)
 ```
 
-`vision/api.py` takes 12 frames spread evenly across the whole video with ffmpeg (448 px, rotation applied), sends them to the model in one request, and answers `{accepted, festival, usable, tags, reason}`. It is Python 3 + ffmpeg only, with no pip installs, and it is **not** started by `docker compose`. Run it yourself, next to the backend.
+`vision/api.py` takes 12 frames spread evenly across the whole video with ffmpeg (448 px, rotation applied), sends them to the model in one request, and answers `{accepted, festival, usable, tags, reason}`. It is Python 3 + ffmpeg only, with no pip installs. Run it yourself next to the backend (below), or as the `vision` service: put `VLLM_URL`, `VLLM_MODEL` and `VISION_URL=http://vision:8001` in `backend/.env`, then `docker compose up -d vision api`.
 
 ## Run it
 

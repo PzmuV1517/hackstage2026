@@ -155,3 +155,28 @@ export interface Dashboard {
 export interface VisionSettings {
   prompt: string; // instructions the vision classifier follows; PUT "" to restore the default
 }
+
+export type ClaimStatus = "accepted" | "checking" | "not_found" | "passed" | "failed";
+
+export interface Challenge {
+  id: string;
+  title: string;
+  description: string;
+  brand: string | null;
+  hashtags: string[]; // put all of them in the TikTok caption
+  points: number;
+  claim: {
+    status: ClaimStatus;
+    reason: string | null; // why it failed / wasn't found, or the classifier's note
+    postUrl: string | null; // the matched TikTok post
+    points: number; // challenge points, once passed
+    views: number;
+    viewPoints: number; // points from TikTok views
+  } | null; // null until accepted
+}
+
+export interface ChallengeList {
+  items: Challenge[];
+  points: number; // the user's total
+  tiktok: { connected: boolean; username: string | null };
+}

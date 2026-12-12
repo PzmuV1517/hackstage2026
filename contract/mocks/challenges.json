@@ -1,0 +1,83 @@
+{
+  "items": [
+    {
+      "id": "cola",
+      "title": "Film the Coca-Cola stand",
+      "description": "Show the Coca-Cola stand or logo, with the festival buzzing around it.",
+      "brand": "Coca-Cola",
+      "hashtags": [
+        "#BeachPlease",
+        "#CocaColaSpot"
+      ],
+      "points": 150,
+      "claim": {
+        "status": "checking",
+        "reason": null,
+        "postUrl": null,
+        "points": 0,
+        "views": 0,
+        "viewPoints": 0
+      }
+    },
+    {
+      "id": "trenta",
+      "title": "Trenta push-up challenge",
+      "description": "Go to the Trenta pizza stand and do 5 push-ups with a Trenta pizza box on your back.",
+      "brand": "Trenta",
+      "hashtags": [
+        "#BeachPlease",
+        "#TrentaPushups"
+      ],
+      "points": 200,
+      "claim": {
+        "status": "passed",
+        "reason": "Push-ups with a pizza box on the back, Trenta stand behind.",
+        "postUrl": "https://www.tiktok.com/@ana/video/7400000000000000000",
+        "points": 200,
+        "views": 12400,
+        "viewPoints": 120
+      }
+    },
+    {
+      "id": "drop",
+      "title": "Catch the drop",
+      "description": "Film the crowd going off on a drop at a stage.",
+      "brand": null,
+      "hashtags": [
+        "#BeachPlease",
+        "#BPDrop"
+      ],
+      "points": 100,
+      "claim": null
+    },
+    {
+      "id": "side",
+      "title": "Film the side nobody films",
+      "description": "Record the stage from the far left or far right, not from the middle.",
+      "brand": null,
+      "hashtags": [
+        "#BeachPlease",
+        "#BPSideView"
+      ],
+      "points": 120,
+      "claim": null
+    },
+    {
+      "id": "squad",
+      "title": "Squad shot",
+      "description": "Film your friends with the stage or the crowd behind you.",
+      "brand": null,
+      "hashtags": [
+        "#BeachPlease",
+        "#BPSquad"
+      ],
+      "points": 80,
+      "claim": null
+    }
+  ],
+  "points": 320,
+  "tiktok": {
+    "connected": true,
+    "username": "ana"
+  }
+}
