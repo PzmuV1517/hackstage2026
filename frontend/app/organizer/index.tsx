@@ -7,9 +7,9 @@ import { useResource } from '../../src/hooks/useResource';
 import { breakpoint, space, ui } from '../../src/theme';
 import { clock, date } from '../../src/utils/time';
 
-const reasons: Record<RejectReason, string> = {
+const reasons = {
   missing_metadata: 'Missing metadata', outside_festival: 'Outside festival', not_festival: 'Non-festival footage',
-  no_song_match: 'No song match', duplicate: 'Duplicate', moderated: 'Organizer removal',
+  no_song_match: 'No song match', duplicate: 'Duplicate', moderated: 'Organizer removal', processing_failed: 'Processing failed',
 };
 
 export default function Dashboard() {
