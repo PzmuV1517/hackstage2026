@@ -8,4 +8,5 @@ dependencies = [
     "python-multipart",
     "psycopg[binary,pool]",
     "boto3",
+    "alembic",
 ]
