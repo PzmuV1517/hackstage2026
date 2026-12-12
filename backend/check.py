@@ -143,5 +143,12 @@ for collection, item in (("videos", v), ("clips", c)):
     if item["status"] not in ("processing", "rendering"):
         call("DELETE", path, headers=auth)
         expect_error(404, "GET", path, headers=auth)
+ch = check("/challenges", "challenges.json", headers=auth)
+assert ch["items"] and ch["tiktok"]["connected"] is False, ch["tiktok"]
+first = ch["items"][0]["id"]
+expect_error(409, "POST", f"/challenges/{first}/claim", headers=auth)  # not accepted yet
+a = check(f"/challenges/{first}/accept", "challenge.json", method="POST", headers=auth)
+assert a["claim"]["status"] == "accepted", a
+expect_error(409, "POST", f"/challenges/{first}/claim", headers=auth)  # TikTok not connected
 call("DELETE", "/sessions/current", headers=auth)
 print("OK: all responses match contract/mocks")

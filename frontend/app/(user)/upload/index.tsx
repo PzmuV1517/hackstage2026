@@ -1,169 +1,141 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Platform, View } from 'react-native';
-import { router, useIsFocused, useLocalSearchParams } from 'expo-router';
-import { ArrowUpFromLine, Check, CircleAlert, Film, MapPin, CalendarDays, Play, Plus, Replace, X } from 'lucide-react-native';
-import type { Video } from '../../../../contract/types';
-import { getFestival, getPerformances, uploadVideo, USE_MOCKS } from '../../../src/api';
+import * as Linking from 'expo-linking';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { Check, CircleAlert, Copy, ExternalLink, Music2, Send, Trophy, Unlink } from 'lucide-react-native';
+import type { Challenge, ChallengeList } from '../../../../contract/types';
+import { acceptChallenge, claimChallenge, connectTikTok, disconnectTikTok, getChallenges, USE_MOCKS } from '../../../src/api';
 import { Button, Label } from '../../../src/components/UI';
-import { useResource } from '../../../src/hooks/useResource';
-import { addPreview, hasAgreement, useAccount } from '../../../src/player/account';
-import { AgreementPrompt } from '../../../src/player/Agreement';
-import { media, Pill, Progress, Rise, timestamp } from '../../../src/player/Media';
-import { Original } from '../../../src/player/Original';
-import { pickVideo, selectFile, type Selection } from '../../../src/player/pickVideo';
+import { useAccount } from '../../../src/player/account';
+import { media, Pill, Progress, Rise } from '../../../src/player/Media';
 import { ProfileForm } from '../../../src/player/ProfileForm';
 import { Screen } from '../../../src/player/Screen';
-import { DropZone, UploadHero } from '../../../src/player/UploadHero';
-import { useVideoStatus } from '../../../src/player/useVideoStatus';
-import { VideoStatus } from '../../../src/player/VideoStatus';
-import { color, fonts, space, ui } from '../../../src/theme';
-import { clock, date } from '../../../src/utils/time';
+import { color, fonts, radius, space, ui } from '../../../src/theme';
 
-function Preview({ selection, change, clear }: { selection: Selection; change: () => void; clear: () => void }) {
-  const { metadata, bytes, uri, name } = selection;
-  const [seconds, setSeconds] = useState(metadata.seconds);
-  const complete = metadata.gps && metadata.captured;
-  return <Rise>
-    <View style={media.dark}>
-      <Original uri={uri} onDuration={setSeconds} />
-      <View style={ui.row}>
-        <Film size={20} color={color.accent} />
-        <View style={{ flex: 1 }}>
-          <Label numberOfLines={1} style={{ fontFamily: fonts.medium }}>{name}</Label>
-          <Label style={ui.small}>{seconds ? timestamp(seconds) : 'Duration unavailable'} · {bytes ?
-            (bytes / 1048576).toFixed(1) + ' MB' : 'Size unavailable'}</Label>
-        </View>
-        <Button onPress={change} accessibilityLabel="Replace video"><Replace size={20} color={color.text} /></Button>
-        <Button onPress={clear} accessibilityLabel="Remove video"><X size={21} color={color.text} /></Button>
-      </View>
-      <View style={[ui.line, { gap: space.md, paddingTop: space.lg }]}>
-        <View style={ui.row}><CalendarDays size={18} color={color.secondary} /><Label>{metadata.captured ?? 'Capture time unavailable'}</Label></View>
-        <View style={ui.row}><MapPin size={18} color={color.secondary} /><Label>{metadata.gps ?? 'GPS unavailable'}</Label></View>
-        <View style={ui.row}>
-          {complete ? <Check size={18} color={color.accent} /> : <CircleAlert size={18} color={color.food} />}
-          <Label style={[ui.small, { flex: 1, lineHeight: 18 }]}>{complete ? 'Capture details found.' :
-            'Some details couldn’t be read here. Use the original recording.'}
-            {!USE_MOCKS && ' We’ll check the file and match the festival after upload.'}</Label>
-        </View>
-      </View>
-    </View>
-  </Rise>;
+const message = (e: unknown) => e instanceof Error ? e.message : 'Something went wrong. Please try again.';
+
+function open(url: string) {
+  if (Platform.OS === 'web') window.location.assign(url);
+  else Linking.openURL(url);
 }
 
-function Match({ video }: { video: Video }) {
-  const match = useResource(useCallback(async () => {
-    const [festival, shows] = await Promise.all([getFestival(), getPerformances()]);
-    const show = shows.items.find(p => p.setlist.some(s => s.id === video.segments[0]?.songPlayId));
-    const stage = festival.stages.find(s => s.id === show?.stageId);
-    return [festival.name, stage?.name].filter(Boolean).join(' · ');
-  }, [video]));
-  return <>
-    {match.data && <Label style={{ textAlign: 'center', color: color.accent }}>{match.data}</Label>}
-    {video.capturedAt && <Label style={[ui.small, { textAlign: 'center' }]}>
-      {date(video.capturedAt)} · {clock(video.capturedAt)}{video.location ? video.location.source === 'metadata' ? ' · GPS verified' : ' · Located by AprilTag' : ''}
-    </Label>}
-  </>;
-}
-
-function Success({ video, preview, reset }: { video?: Video; preview?: string; reset: () => void }) {
-  function explore() {
-    const first = video?.segments[0];
-    const params = preview ? { preview } : first && video ?
-      { songPlayId: first.songPlayId, videoId: video.id, start: String(first.songStartS) } : { original: video?.id };
-    router.navigate({ pathname: '/replay', params });
+function Hashtags({ tags }: { tags: string[] }) {
+  const [copied, setCopied] = useState(false);
+  const text = tags.join(' ');
+  async function copy() {
+    await navigator.clipboard?.writeText(text);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
   }
-  return <Rise><View style={[ui.panel, { paddingVertical: space.xxl }]}>
-    <View style={[ui.center, { gap: space.md }]}>
-      <View style={[media.glow, media.round, { width: 60, height: 60 }]}><Check size={30} color={color.bg} /></View>
-      <Label style={ui.title}>{video ? "You're part of it." : 'Demo video added'}</Label>
-      <Label style={[media.sub, { textAlign: 'center' }]}>{video ? 'Your perspective is now part of the festival replay.' :
-        'Your recording is ready to preview on this device.'}</Label>
-      {video && <Match video={video} />}
-    </View>
-    <Pill label="Explore replay" icon={Play} onPress={explore} />
-    {video && <VideoStatus video={video} />}
-    <Pill secondary label="Add another video" icon={Plus} onPress={reset} />
-  </View></Rise>;
-}
-
-function Processing({ initial, reset }: { initial: Video; reset: () => void }) {
-  const { video, error, retry } = useVideoStatus(initial);
-  if (video.status === 'accepted') return <Success video={video} reset={reset} />;
-  return <View style={ui.panel}>
-    {video.status === 'rejected' ? <VideoStatus video={video} /> : error ?
-      <><Label accessibilityRole="alert">{error}</Label><Pill label="Check again" onPress={retry} /></> :
-      <><Progress label="Processing your recording…" /><Label style={media.sub}>Checking the capture details and matching your angle to the music.</Label></>}
-    <Pill secondary label="Add another video" icon={Plus} onPress={reset} />
+  return <View style={[ui.row, { backgroundColor: color.raised, borderRadius: radius.md, padding: space.md }]}>
+    <Label selectable style={{ flex: 1, fontFamily: fonts.medium, color: color.accent }}>{text}</Label>
+    {Platform.OS === 'web' && <Button onPress={copy} accessibilityLabel="Copy hashtags" style={ui.control}>
+      {copied ? <Check size={18} color={color.accent} /> : <Copy size={18} color={color.text} />}
+    </Button>}
   </View>;
 }
 
-export default function Upload() {
-  const account = useAccount();
-  const { missionId } = useLocalSearchParams<{ missionId?: string }>();
-  const focused = useIsFocused();
-  const [selection, setSelection] = useState<Selection | null>(null);
+function Card({ item, tiktok, update }: { item: Challenge; tiktok: boolean; update: (c: Challenge) => void }) {
   const [busy, setBusy] = useState(false);
-  const [review, setReview] = useState(false);
   const [error, setError] = useState('');
-  const [uploaded, setUploaded] = useState<Video>();
-  const [preview, setPreview] = useState<string>();
-  const user = account?.user;
-  const owner = useRef(user);
-  useEffect(() => {
-    if (uploaded && uploaded.id === account?.removedVideoId) setUploaded(undefined);
-  }, [uploaded, account?.removedVideoId]);
-  useEffect(() => () => {
-    if (Platform.OS === 'web' && selection) URL.revokeObjectURL(selection.uri);
-  }, [selection]);
-  useEffect(() => {
-    owner.current = user;
-    if (!user) { setUploaded(undefined); setPreview(undefined); setSelection(null); setError(''); setBusy(false); }
-  }, [user]);
-
-  async function choose(file?: File) {
-    setError('');
-    try {
-      const next = await (file ? selectFile(file) : pickVideo());
-      if (next) setSelection(next);
-    } catch (e) { setError(e instanceof Error ? e.message : 'Couldn’t open your video library.'); }
-  }
-
-  async function submit() {
-    if (!selection || !user || busy) return;
-    if (!hasAgreement(user)) return setReview(true);
+  const claim = item.claim;
+  async function run(action: () => Promise<Challenge>) {
     setBusy(true);
     setError('');
-    try {
-      if (USE_MOCKS) {
-        const uri = Platform.OS === 'web' ? URL.createObjectURL(selection.file as File) : selection.uri;
-        setPreview(addPreview(selection.name, uri, selection.metadata));
-      } else {
-        const result = await uploadVideo(selection.file, missionId);
-        if (owner.current !== user) return;
-        setUploaded(result);
-      }
-      setSelection(null);
-    } catch (e) { if (owner.current === user) setError(e instanceof Error ? e.message : 'Upload failed. Please try again.'); }
-    finally { if (owner.current === user) setBusy(false); }
+    try { update(await action()); } catch (e) { setError(message(e)); } finally { setBusy(false); }
+  }
+  return <Rise><View style={media.dark}>
+    <View style={ui.between}>
+      <View style={{ flex: 1, gap: space.xs }}>
+        {item.brand && <Label style={media.eyebrow}>{item.brand.toUpperCase()}</Label>}
+        <Label style={ui.heading}>{item.title}</Label>
+      </View>
+      <View style={[media.badge, ui.row, { gap: space.xs }]}>
+        <Trophy size={14} color={color.accent} />
+        <Label style={[ui.number, { fontFamily: fonts.medium }]}>{item.points}</Label>
+      </View>
+    </View>
+    <Label style={media.sub}>{item.description}</Label>
+
+    {!claim ? <Pill label="Accept challenge" icon={Check} disabled={busy} onPress={() => run(() => acceptChallenge(item.id))} /> :
+      claim.status === 'checking' ? <Progress label="Checking your TikTok…" /> :
+      claim.status === 'passed' ? <View style={{ gap: space.sm }}>
+        <View style={ui.row}><Check size={18} color={color.accent} />
+          <Label style={{ color: color.accent, fontFamily: fonts.medium }}>Done · +{claim.points + claim.viewPoints} points</Label></View>
+        <Label style={ui.small}>{claim.views.toLocaleString()} views on TikTok · +{claim.viewPoints} points from views</Label>
+        {claim.postUrl && <Pill secondary label="View on TikTok" icon={ExternalLink} onPress={() => open(claim.postUrl!)} />}
+      </View> : <View style={{ gap: space.md }}>
+        <Label style={ui.small}>1. Post it on TikTok with all of these hashtags in the caption:</Label>
+        <Hashtags tags={item.hashtags} />
+        <Label style={ui.small}>2. Come back and tap “I posted it”. We find your post and check it.</Label>
+        {(claim.status === 'not_found' || claim.status === 'failed') && claim.reason &&
+          <View style={ui.row}><CircleAlert size={16} color={color.food} />
+            <Label style={[ui.small, { flex: 1, color: color.food }]}>{claim.status === 'failed' ? 'Not accepted: ' : ''}{claim.reason}</Label></View>}
+        <View style={[ui.row, { flexWrap: 'wrap' }]}>
+          <Pill secondary label="Open TikTok" icon={Music2} onPress={() => open('https://www.tiktok.com/upload')} />
+          <Pill label="I posted it" icon={Send} disabled={busy || !tiktok} onPress={() => run(() => claimChallenge(item.id))} />
+        </View>
+        {!tiktok && <Label style={ui.small}>Connect your TikTok above first.</Label>}
+      </View>}
+    {!!error && <Label accessibilityRole="alert" style={{ color: color.sponsor }}>{error}</Label>}
+  </View></Rise>;
+}
+
+export default function Challenges() {
+  const account = useAccount();
+  const user = account?.user;
+  const { tiktok: linked } = useLocalSearchParams<{ tiktok?: string }>();
+  const [data, setData] = useState<ChallengeList>();
+  const [error, setError] = useState('');
+  const [connecting, setConnecting] = useState(false);
+
+  const load = useCallback(async () => {
+    if (!user) return;
+    try { setData(await getChallenges()); setError(''); } catch (e) { setError(message(e)); }
+  }, [user]);
+  useFocusEffect(useCallback(() => { load(); }, [load]));
+  const checking = data?.items.some(c => c.claim?.status === 'checking');
+  useEffect(() => {
+    if (!checking) return;
+    const timer = setInterval(load, 4000);
+    return () => clearInterval(timer);
+  }, [checking, load]);
+
+  function update(c: Challenge) {
+    setData(d => d && { ...d, items: d.items.map(x => x.id === c.id ? c : x) });
+  }
+  async function connect() {
+    setConnecting(true);
+    try { open((await connectTikTok()).url); } catch (e) { setError(message(e)); setConnecting(false); }
+  }
+  async function disconnect() {
+    try { await disconnectTikTok(); await load(); } catch (e) { setError(message(e)); }
   }
 
-  function reset() { setSelection(null); setError(''); setUploaded(undefined); setPreview(undefined); }
-  if (!account) return <Screen title="Upload"><ActivityIndicator color={color.accent} /></Screen>;
-  return <Screen title="Upload" action={<Button onPress={() => router.navigate('/profile')}>
+  if (!account) return <Screen title="Challenges"><ActivityIndicator color={color.accent} /></Screen>;
+  return <Screen title="Challenges" action={<Button onPress={() => router.navigate('/profile')}>
     <Label numberOfLines={1} style={{ maxWidth: 160, color: color.accent }}>{user ? '@' + user.username : 'Sign in'}</Label>
   </Button>}>
-    {user && uploaded ? <Processing initial={uploaded} reset={reset} /> :
-      user && preview && account.previews.some(p => p.id === preview) ? <Success preview={preview} reset={reset} /> :
-      busy ? <View style={ui.panel}><Progress label="Uploading original video…" /><Label numberOfLines={1} style={ui.small}>{selection?.name}</Label></View> :
-      <DropZone drop={choose}>
-        {selection ? <>
-          {focused && <Preview key={selection.uri} selection={selection} change={() => choose()} clear={reset} />}
-          {user ? <Pill label="Add to festival replay" icon={ArrowUpFromLine} onPress={submit} /> :
-            <><Label style={media.sub}>Sign in to add this recording.</Label><ProfileForm /></>}
-        </> : <UploadHero choose={() => choose()} />}
-      </DropZone>}
-    {user && review && !hasAgreement(user) && <AgreementPrompt close={() => setReview(false)} />}
-    {!!error && <Label accessibilityRole="alert" style={{ color: color.sponsor }}>{error}</Label>}
-    {USE_MOCKS && <Label style={[ui.small, { textAlign: 'center' }]}>Demo mode · Videos stay on this device until you reload or sign out.</Label>}
+    {!user ? <><Label style={media.sub}>Sign in to take on challenges and earn points.</Label><ProfileForm /></> : !data ?
+      (error ? <Label accessibilityRole="alert" style={{ color: color.sponsor }}>{error}</Label> : <ActivityIndicator color={color.accent} />) : <>
+      <View style={[ui.panel, { gap: space.md }]}>
+        <View style={ui.between}>
+          <View><Label style={media.eyebrow}>YOUR POINTS</Label><Label style={[ui.title, ui.number]}>{data.points}</Label></View>
+          <Trophy size={34} color={color.accent} />
+        </View>
+        {linked === 'connected' && <Label style={{ color: color.accent }}>TikTok connected.</Label>}
+        {linked === 'error' && <Label style={{ color: color.food }}>TikTok wasn’t connected. Please try again and allow every permission.</Label>}
+        {data.tiktok.connected ? <View style={ui.between}>
+          <View style={ui.row}><Music2 size={18} color={color.text} /><Label>TikTok · @{data.tiktok.username}</Label></View>
+          <Button onPress={disconnect} accessibilityLabel="Disconnect TikTok" style={ui.control}><Unlink size={18} color={color.secondary} /></Button>
+        </View> : <>
+          <Label style={media.sub}>Post your videos on TikTok. Connect it once so we can find your posts and pay your points.</Label>
+          <Pill label={connecting ? 'Opening TikTok…' : 'Connect TikTok'} icon={Music2} disabled={connecting} onPress={connect} />
+        </>}
+      </View>
+      {data.items.map(item => <Card key={item.id} item={item} tiktok={data.tiktok.connected} update={update} />)}
+      {!!error && <Label accessibilityRole="alert" style={{ color: color.sponsor }}>{error}</Label>}
+      {USE_MOCKS && <Label style={[ui.small, { textAlign: 'center' }]}>Demo mode · challenge results are examples.</Label>}
+    </>}
   </Screen>;
 }
