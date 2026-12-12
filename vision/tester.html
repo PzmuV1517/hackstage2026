@@ -54,6 +54,7 @@ label input{width:80px}
     </div>
     <div class="row">
       <button id="one" disabled>Classify window at current time</button>
+      <button id="describe" disabled>Describe window</button>
       <button id="all" disabled>Classify whole video</button>
       <button id="stop" class="secondary" disabled>Stop</button>
     </div>
@@ -123,7 +124,7 @@ function headers() {
 }
 function setBusy(busy) {
   const ready = $("model").value && grabber.src;
-  $("one").disabled = $("all").disabled = !ready || busy;
+  $("one").disabled = $("all").disabled = $("describe").disabled = !ready || busy;
   $("stop").disabled = !busy;
 }
 
@@ -181,18 +182,28 @@ async function grabFrames(start, len) {
   return frames;
 }
 
-async function classify(start) {
+async function classify(start, describe = false) {
   const len = Math.min(+$("win").value, grabber.duration - start);
   const frames = await grabFrames(start, len);
   $("frames").replaceChildren(...frames.map(src => Object.assign(new Image(), { src, alt: "frame" })));
-  const body = {
+  const images = frames.map(url => ({ type: "image_url", image_url: { url } }));
+  const body = describe ? {
+    // Free-text mode: no system prompt, no JSON schema.
+    model: $("model").value,
+    temperature: 0,
+    max_tokens: 400,
+    messages: [{ role: "user", content: [
+      ...images,
+      { type: "text", text: `These are ${frames.length} frames in order from a ${len.toFixed(1)} s festival phone video. Describe what happens.` },
+    ] }],
+  } : {
     model: $("model").value,
     temperature: 0,
     max_tokens: 200,
     messages: [
       { role: "system", content: $("system").value },
       { role: "user", content: [
-        ...frames.map(url => ({ type: "image_url", image_url: { url } })),
+        ...images,
         { type: "text", text: `Classify this window (${len.toFixed(1)} s, ${frames.length} frames in order).` },
       ] },
     ],
@@ -202,6 +213,12 @@ async function classify(start) {
   const r = await fetch(base() + "/v1/chat/completions", { method: "POST", headers: headers(), body: JSON.stringify(body) });
   const seconds = (performance.now() - t0) / 1000;
   const data = await r.json();
+  if (describe) {
+    $("raw").textContent = r.ok
+      ? `${data.choices[0].message.content}\n\n(${seconds.toFixed(2)} s, ${data.usage?.prompt_tokens} prompt tokens)`
+      : JSON.stringify(data, null, 2);
+    return;
+  }
   $("raw").textContent = JSON.stringify(data, null, 2);
   const row = { video: $("file").files[0].name, start, end: start + len, seconds,
                 promptTokens: data.usage?.prompt_tokens ?? "", trueShot: "", trueUsable: "" };
@@ -214,21 +231,23 @@ async function classify(start) {
   render();
 }
 
-async function run(getStarts) {
+async function run(getStarts, describe = false) {
   stopRequested = false;
   setBusy(true);
   try {
     await ready();
     for (const s of getStarts()) {
       if (stopRequested) break;
-      await classify(s);
+      await classify(s, describe);
     }
   } catch (e) {
     $("raw").textContent = "Error: " + e.message;
   }
   setBusy(false);
 }
-$("one").onclick = () => run(() => [Math.max(0, Math.min($("player").currentTime, grabber.duration - +$("win").value))]);
+const currentStart = () => [Math.max(0, Math.min($("player").currentTime, grabber.duration - +$("win").value))];
+$("one").onclick = () => run(currentStart);
+$("describe").onclick = () => run(currentStart, true);
 $("all").onclick = () => run(() => {
   const w = +$("win").value, starts = [];
   for (let t = 0; t < grabber.duration - 0.5; t += w) starts.push(t);
