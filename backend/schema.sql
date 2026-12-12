@@ -7,16 +7,6 @@ CREATE TABLE IF NOT EXISTS users (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 
-CREATE TABLE IF NOT EXISTS missions (
-  id text PRIMARY KEY DEFAULT 'm_' || substr(md5(random()::text), 1, 10),
-  title text NOT NULL,
-  x float8 NOT NULL,
-  y float8 NOT NULL,
-  radius float8 NOT NULL,
-  starts_at timestamptz NOT NULL,
-  ends_at timestamptz NOT NULL
-);
-
 CREATE TABLE IF NOT EXISTS videos (
   id text PRIMARY KEY DEFAULT 'v_' || substr(md5(random()::text), 1, 10),
   user_id text NOT NULL REFERENCES users,
@@ -33,8 +23,13 @@ CREATE TABLE IF NOT EXISTS videos (
   y float8,
   location_source text CHECK (location_source IN ('metadata', 'apriltag')),
   geom geography(Point, 4326) GENERATED ALWAYS AS (ST_SetSRID(ST_MakePoint(lng, lat), 4326)::geography) STORED,
-  mission_id text REFERENCES missions
+  mission_id text, -- generated mission id (pipeline/missions.py decides completion)
+  preview_key text -- 720p H.264 copy for playback
 );
+-- migrations for databases created before missions were generated / previews existed
+ALTER TABLE videos DROP CONSTRAINT IF EXISTS videos_mission_id_fkey;
+ALTER TABLE videos ADD COLUMN IF NOT EXISTS preview_key text;
+DROP TABLE IF EXISTS missions;
 CREATE INDEX IF NOT EXISTS videos_captured_at ON videos (captured_at) WHERE status = 'accepted';
 
 CREATE TABLE IF NOT EXISTS segments (
@@ -53,10 +48,3 @@ CREATE TABLE IF NOT EXISTS clips (
   status text NOT NULL DEFAULT 'rendering' CHECK (status IN ('rendering', 'ready', 'failed')),
   storage_key text
 );
-
--- ponytail: hand-written demo missions until BE3's missions.py generates them
-INSERT INTO missions (id, title, x, y, radius, starts_at, ends_at) VALUES
-  ('m_1', 'Film the crowd from the Coca-Cola stand', 0.2, 0.55, 0.05, '2026-07-10T22:00:00+03:00', '2026-07-11T03:00:00+03:00'),
-  ('m_2', 'Record the next chorus from the left side of the stage', 0.3, 0.25, 0.06, '2026-07-10T23:30:00+03:00', '2026-07-11T00:30:00+03:00')
-ON CONFLICT (id) DO UPDATE SET title = EXCLUDED.title, x = EXCLUDED.x, y = EXCLUDED.y, radius = EXCLUDED.radius,
-  starts_at = EXCLUDED.starts_at, ends_at = EXCLUDED.ends_at;
