@@ -5,6 +5,8 @@ as possible, and cut between them where they overlap. Owner: BE1.
    the clip starts LEAD_BEATS before it, on a beat, and the song then plays continuously for CLIP_S.
 2. Only confirmed synced segments are used, so what you see is what was playing at that moment. The window
    prefers moments the cameras cover; a moment nobody filmed is black (rare).
+   With recording times, only segments from one real pass through the song are used (see same_pass), so the
+   clip follows the show in the order it happened.
 3. Where 2+ cameras cover, cut on the beat: a bar per shot, FAST_BEATS in the loudest moments, sweeping between
    neighbouring cameras (left -> center -> right and back). A lone camera just keeps rolling.
 """
@@ -25,6 +27,7 @@ FAST_BEATS = 2  # shot length in the loudest moments
 FAST_LOUD = 0.8  # "loudest" = loudness at the cut >= this share of the window's max
 FALLBACK_CUT_S = 2.0  # when no beat is found
 MIN_SHOT_S = 0.5  # never cut to a camera that can't hold this long
+TIME_TOL_S = 8.0  # phone clocks + capture start: segments of one pass agree on the song's real start within this
 W, H = 720, 1280  # portrait, like the phones that filmed it
 
 
@@ -54,8 +57,24 @@ def beats_and_loudness(audio):
     return beats, loud
 
 
+def same_pass(segments_by_video):
+    """Keep the segments of one real pass through the song. Each segment with a recording time implies when the song
+    really started (recording time + video position - song position); the biggest group that agrees within
+    TIME_TOL_S wins. Drops footage of a repeated chorus later in the show and mis-synced segments.
+    Segments without a recording time are kept."""
+    timed = [(s["capturedAtS"] + s["videoStartS"] - s["songStartS"], s["durationS"])
+             for ss in segments_by_video.values() for s in ss if s.get("capturedAtS") is not None]
+    if not timed:
+        return segments_by_video
+    center = max(timed, key=lambda c: sum(d for t, d in timed if abs(t - c[0]) <= TIME_TOL_S))[0]
+    kept = {p: [s for s in ss if s.get("capturedAtS") is None or abs(s["capturedAtS"] + s["videoStartS"] - s["songStartS"] - center) <= TIME_TOL_S]
+            for p, ss in segments_by_video.items()}
+    return {p: ss for p, ss in kept.items() if ss}
+
+
 def plan(segments_by_video, beats, loudness):
     """-> (start, end, [(path or None for black, video_start, song_start, duration), ...]) or None."""
+    segments_by_video = same_pass(segments_by_video)
     if not segments_by_video:
         return None
     song_s = len(loudness) / FPS
@@ -198,4 +217,10 @@ if __name__ == "__main__":  # self-check: python3 -m app.pipeline.clips (from ba
     assert [p for p, _, t, d in shots if t <= 42 < t + d] == [None], shots  # nobody confirmed 40-45: black, no unverified footage
     for p, vs, t, d in shots:  # every shot lies inside a confirmed segment of its camera
         assert p is None or any(x["songStartS"] - 1e-6 <= t and t + d <= x["songStartS"] + x["durationS"] + 1e-6 for x in segs[p]), (p, t, d)
+    # recording times: the song started at t=1000 for a and b; c's segment implies t=1060 (a repeated chorus) -> dropped
+    timed = {"a": [{"songStartS": 20, "videoStartS": 0, "durationS": 20, "capturedAtS": 1020}],
+             "b": [{"songStartS": 28, "videoStartS": 3, "durationS": 12, "capturedAtS": 1025 + 1.5}],  # 1.5 s clock error
+             "c": [{"songStartS": 45, "videoStartS": 0, "durationS": 15, "capturedAtS": 1105}],
+             "d": [{"songStartS": 50, "videoStartS": 0, "durationS": 5}]}  # no time: kept
+    assert sorted(same_pass(timed)) == ["a", "b", "d"], same_pass(timed)
     print("clips self-check OK", round(s, 2), round(e, 2), len(shots), "shots", file=sys.stderr)
