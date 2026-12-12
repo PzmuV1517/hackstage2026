@@ -1,5 +1,5 @@
 import type {
-  Challenge, ChallengeList, ReplayMoment,
+  Challenge, ChallengeList, ReplayMoment, Redemption, Reward, RewardOffer, RewardStore, Voucher,
   Acceptance, ActivityBucket, Clip, ClipEdit, Dashboard, Festival, ISODate, LibraryClip, LibraryVideo, MapSnapshot, Mission, RightsRequest,
   Multicam, Performance, Profile, Session, SignIn, SignUp, User, Video, VideoStatus, VisionSettings,
 } from '../../contract/types';
@@ -195,3 +195,23 @@ export const disconnectTikTok = () => request<void>('/tiktok', undefined, { meth
 export const scanChallenge = (challengeId: string, code: string) =>
   request(`/challenges/${id(challengeId)}/scan`, challengeMock as Challenge, { method: 'POST', session: 'required', body: { code } });
 export const getReplay = () => request('/replay', replayMoments as { items: ReplayMoment[] });
+
+// Only the signed-in server can issue or validate a voucher. Offline previews live separately.
+async function rewards<T>(path: string, options: Options = {}): Promise<T> {
+  if (USE_MOCKS) throw new ApiError('A server account is required for this action.');
+  const data = await request<T | null>('/rewards' + path, null, { ...options, session: 'required' });
+  if (!data) throw new ApiError('Missing Store response.');
+  return data;
+}
+
+export const getRewardStore = (signal?: AbortSignal) => rewards<RewardStore>('', { signal });
+export const redeemReward = (rewardId: string, body: Redemption) =>
+  rewards<{ voucherId: string }>(`/${id(rewardId)}/redeem`, { method: 'POST', body });
+export const getManagedRewards = () => rewards<List<Reward>>('/manage');
+export const saveReward = (offer: RewardOffer, current?: Reward) => current
+  ? rewards<{ id: string }>('/manage/' + id(current.id), { method: 'PUT', body: { ...offer, revision: current.revision } })
+  : rewards<{ id: string }>('/manage', { method: 'POST', body: { ...offer } });
+export const inspectVoucher = (code: string) =>
+  rewards<Omit<Voucher, 'code'>>('/inspect', { method: 'POST', body: { code } });
+export const consumeVoucher = (code: string) =>
+  rewards<{ id: string }>('/use', { method: 'POST', body: { code } });

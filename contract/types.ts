@@ -178,9 +178,66 @@ export interface Challenge {
 
 export interface ChallengeList {
   items: Challenge[];
-  points: number; // the user's total
+  points: number; // lifetime earned from passed claims, unaffected by spending
   tiktok: { connected: boolean; username: string | null };
 }
+
+export type RewardCategory = 'freebie' | 'perk' | 'discount';
+export type RewardImage = 'cup' | 'food' | 'lane' | 'hoodie' | 'soda' | 'vip' | 'stage' | 'squad' | 'stand' | 'night';
+
+export interface RewardOffer {
+  title: string;
+  category: RewardCategory;
+  description: string;
+  image: RewardImage;
+  benefits: string[];
+  conditions: string;
+  location: string;
+  points: number;
+  capacity: number;
+  perUser: number;
+  minClaims: number;
+  startsAt: ISODate;
+  endsAt: ISODate;
+  active: boolean;
+}
+
+export interface Reward extends RewardOffer {
+  id: string;
+  revision: number;
+  remaining: number;
+  claimed: number; // issued to the current attendee
+  used: number;
+}
+
+export interface Voucher {
+  id: string;
+  rewardId: string;
+  title: string;
+  location: string;
+  conditions: string;
+  points: number;
+  startsAt: ISODate;
+  endsAt: ISODate;
+  issuedAt: ISODate;
+  usedAt: ISODate | null;
+  status: 'active' | 'used' | 'expired';
+  code: string | null; // only the owner can retrieve an active code
+}
+
+export interface RewardStore {
+  role: 'attendee' | 'staff' | 'organizer';
+  asOf: ISODate;
+  earned: number;
+  spent: number;
+  available: number;
+  completed: number;
+  demo: boolean;
+  items: Reward[];
+  vouchers: Voucher[];
+}
+
+export type Redemption = { requestId: string; revision: number; previousCount: number };
 
 // Replay moments built from uploads (GET /api/replay), newest first. No setlist needed.
 export interface ReplayMoment {

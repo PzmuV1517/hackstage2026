@@ -196,7 +196,8 @@ def refresh_views(user_id):
         except Exception:
             log.exception("views for %s", c["id"])
             continue
-        q("UPDATE claims SET views = %s, view_points = %s, stats_at = now() WHERE id = %s",
+        # A previously earned milestone may already have been spent.
+        q("UPDATE claims SET views = %s, view_points = GREATEST(view_points, %s), stats_at = now() WHERE id = %s",
           views, min(VIEW_CAP, views // VIEW_STEP * VIEW_POINTS), c["id"])
 
 

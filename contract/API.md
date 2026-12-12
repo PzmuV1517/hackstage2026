@@ -53,6 +53,13 @@ Changes go through a PR that touches only `contract/` and is approved by 1 FE + 
 | GET | `/api/vision-settings` | – | `VisionSettings` (organizer). 503 if the vision classifier isn't running | `vision-settings.json` |
 | PUT | `/api/vision-settings` | `{ "prompt": "..." }` (`""` restores the default) | `VisionSettings` (organizer). Applies to the next uploads | `vision-settings.json` |
 | GET | `/api/challenges` | session required | `ChallengeList`: every challenge with your claim, your total points, your TikTok link | `challenges.json` |
+| GET | `/api/rewards` | session required | `RewardStore` with balances, active catalog, access level and private tickets | `rewards.json` |
+| POST | `/api/rewards/{id}/redeem` | session, `Redemption` | `{ voucherId: string }` | |
+| GET | `/api/rewards/manage` | organizer | `{ items: Reward[] }`, including inactive offers and statistics | |
+| POST | `/api/rewards/manage` | organizer, `RewardOffer` | 201, `{ id: string }` | |
+| PUT | `/api/rewards/manage/{id}` | organizer, `RewardOffer & { revision: number }` | `{ id: string }` | |
+| POST | `/api/rewards/inspect` | staff or organizer, `{ code: string }` | `Omit<Voucher, 'code'>` | |
+| POST | `/api/rewards/use` | staff or organizer, `{ code: string }` | `{ id: string }` | |
 | POST | `/api/challenges/{id}/accept` | session required | `Challenge` with `claim.status: "accepted"` | `challenge.json` |
 | POST | `/api/challenges/{id}/claim` | session required, after posting on TikTok. Optional multipart `file`: the video they posted (TikTok only shares the cover, so this is what gets judged once the cover matches one of its frames) | `Challenge` with `claim.status: "checking"` (202). Poll `/api/challenges` until it is `passed`, `failed` or `not_found`. 409 if not accepted or TikTok isn't connected | `challenge.json` |
 | POST | `/api/challenges/{id}/scan` | `{ code }`, session required, only for `kind: "qr"` | `Challenge` with `claim.status: "passed"`. 422 for a wrong code | `challenge.json` |
@@ -108,10 +115,31 @@ The backend needs the **original file with metadata** (creation time + GPS).
 - Videos downloaded from Instagram, TikTok or WhatsApp usually have the metadata stripped, so they'll be rejected with `missing_metadata` unless an AprilTag is visible.
 - Test early on **both iOS and Android**, with BE3 running `ffprobe` / `exiftool` on what actually arrives.
 
-## Not in the API yet
+## Rewards Store
 
-- Points: mission point values are random 1–100 generated on the page (`Math.random`). The backend does not store points yet.
-- Organizer roles and access control for organizer endpoints.
+The API server uses these Store defaults.
+
+```dotenv
+# Comma-separated Crowdly user IDs. Leave empty to deny Store administration.
+STORE_ORGANIZER_IDS=
+STORE_STAFF_IDS=
+# Enable only in an isolated demo environment to label test vouchers.
+STORE_DEMO=0
+```
+
+Run `alembic upgrade head` in the backend before enabling the Store. Migration 0007 creates an empty catalog. Configure `STORE_ORGANIZER_IDS` and `STORE_STAFF_IDS` with comma-separated **user IDs** from existing Crowdly accounts on the API server. Restart the API after changing permissions. Both lists default to empty. Organizers can manage inventory and validate tickets. Staff can inspect and use tickets. Regular accounts have no administrative access. These roles apply to Store routes only.
+
+Open `/organizer/rewards` after signing in. An organizer sets the points cost, total capacity, per-attendee limit, minimum number of passed claims, cover, benefits, conditions, location, activation and time window. Send offset-aware ISO timestamps. The server uses its own clock with an inclusive start and exclusive end. The Store displays festival dates in Europe/Bucharest. A revision conflict or a capacity smaller than the number already issued returns 409. Deactivation and edits affect future purchases only.
+
+The existing verified challenge claims are the earnings history. Each passed claim contributes its stored points once plus the highest earned view bonus. Unpriced location missions and display-only previews do not earn points. Spending never changes progression. Each issued voucher accounts for its original cost and one reserved unit, including after use or expiry. The server calculates available points as earned minus spent.
+
+Send a fresh UUID `requestId` for a confirmed purchase, the displayed reward's `revision` and `previousCount` equal to its `claimed` count. Reuse that UUID if the response is lost. After success, fetch the Store again using the same session. Retrying the same purchase returns its original voucher ID. A changed offer, stale count, exhausted stock, insufficient points or out-of-window purchase returns 409. An unmet mission requirement returns 403. Requests are serialized per buyer and per offer.
+
+The active QR payload is the opaque server-issued code. Keep it out of URLs, logs and analytics. Inspect before marking used. An unknown code returns 404 on inspection. An invalid, expired or previously consumed code returns 409 on use. Only the owner can fetch the active code. A used or expired ticket remains in My Rewards without a code.
+
+`mocks/rewards.json` is an illustrative offline catalog. Local previews never authorize entry. For isolated server demonstrations, `STORE_DEMO=1` marks the Store as a test environment. Keep real inventory separate from demo databases and disable `DEMO_FAKE_CHALLENGES` for real offers.
+
+For integration tests, install the backend test extra, migrate a disposable PostGIS database with a name ending in `_store_test`, set `STORE_TEST_DATABASE_URL` to that database and run `python -m unittest -v test_rewards` inside `backend/`. The suite creates test accounts and offers using the API.
 
 ## TikTok challenges
 
