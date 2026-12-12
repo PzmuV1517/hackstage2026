@@ -145,7 +145,7 @@ for collection, item in (("videos", v), ("clips", c)):
         expect_error(404, "GET", path, headers=auth)
 ch = check("/challenges", "challenges.json", headers=auth)
 assert ch["items"] and ch["tiktok"]["connected"] is False, ch["tiktok"]
-first = ch["items"][0]["id"]
+first = ch["items"][-1]["id"]  # not the first: Trenta is faked in the demo setup
 expect_error(409, "POST", f"/challenges/{first}/claim", headers=auth)  # not accepted yet
 a = check(f"/challenges/{first}/accept", "challenge.json", method="POST", headers=auth)
 assert a["claim"]["status"] == "accepted", a

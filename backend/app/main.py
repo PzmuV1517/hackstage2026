@@ -372,6 +372,10 @@ def claim_challenge(id: str, bg: BackgroundTasks, file: UploadFile | None = None
         raise HTTPException(409, "Accept the challenge first, then post it on TikTok.")
     if claim["status"] in ("checking", "passed"):
         return challenge_out(c, claim)
+    if id in tiktok.FAKE:  # demo rig: no TikTok, no VLM, approved after a short "checking"
+        claim = one("UPDATE claims SET status = 'checking', reason = NULL WHERE id = %s RETURNING *", claim["id"])
+        bg.add_task(tiktok.fake_verify, claim["id"])
+        return challenge_out(c, claim)
     if not one("SELECT tiktok_account_id FROM users WHERE id = %s", user["id"])["tiktok_account_id"]:
         raise HTTPException(409, "Connect your TikTok account first.")
     clip = None

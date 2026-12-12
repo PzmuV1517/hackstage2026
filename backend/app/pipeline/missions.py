@@ -70,6 +70,8 @@ def now() -> datetime:
     real = datetime.now(timezone.utc)
     if not _DEMO_NOW:
         return real
+    if os.getenv("DEMO_CLOCK") == "frozen":  # demo: stay on the replayed moment instead of drifting after each restart
+        return datetime.fromisoformat(_DEMO_NOW)
     return datetime.fromisoformat(_DEMO_NOW) + (real - _STARTED)
 
 
