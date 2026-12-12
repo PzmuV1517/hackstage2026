@@ -1,5 +1,5 @@
 import { useContext, useEffect, useMemo, useState } from 'react';
-import { USE_MOCKS } from '../../api';
+import { DEMO_MODE } from '../../api';
 import { tick } from '../../components/AnimatedTabs';
 import type { Point } from '../MapGeometry';
 import type { MapData } from '../useMapData';
@@ -15,7 +15,7 @@ type Walk = { demo: Point; trip?: Journey; deviated?: boolean };
 const initial = { demo: exampleStart };
 
 export function useMissionNavigation(data: MapData, enabled: boolean, explicit: MissionPin | undefined, suggest: boolean) {
-  const [demo, setDemo] = useState(USE_MOCKS);
+  const [demo, setDemo] = useState(DEMO_MODE);
   const [gpsEnabled, setGPS] = useState(false);
   const session = useContext(DemoSession);
   const updateSession = useContext(UpdateDemoSession);
@@ -30,20 +30,20 @@ export function useMissionNavigation(data: MapData, enabled: boolean, explicit: 
 
   // A suggested mission becomes explicit on Start. Lock its identity as the user walks.
   const preview = useMemo(() => {
-    if (!enabled || !position || trip || (!demo && USE_MOCKS)) return;
-    if (explicit) return { pin: explicit, route: routeTo(position, explicit, data.at) };
-    if (suggest) return nearest(position, candidates, data.at);
-  }, [enabled, position?.x, position?.y, trip, demo, explicit, suggest, candidates, data.at]);
+    if (!enabled || !position || trip || (!demo && DEMO_MODE)) return;
+    if (explicit) return { pin: explicit, route: routeTo(position, explicit, data.missionAt) };
+    if (suggest) return nearest(position, candidates, data.missionAt);
+  }, [enabled, position?.x, position?.y, trip, demo, explicit, suggest, candidates, data.missionAt]);
   const mission = explicit ?? preview?.pin;
   const route = deviated ? undefined : trip?.route ?? preview?.route;
-  const available = !!mission && status(mission, data.at) === 'Available';
+  const available = !!mission && status(mission, data.missionAt) === 'Available';
 
   useEffect(() => {
-    if (!USE_MOCKS) return;
+    if (!DEMO_MODE) return;
     const active = demo && mission && trip && !deviated
       ? { id: mission.id, remaining: trip.route.length - trip.travel } : undefined;
-    updateSession({ at: data.at, position: walk.demo, active });
-  }, [data.at, walk.demo, demo, mission?.id, trip, deviated, updateSession]);
+    updateSession({ at: data.missionAt, position: walk.demo, active });
+  }, [data.missionAt, walk.demo, demo, mission?.id, trip, deviated, updateSession]);
 
   function end() {
     setWalk(current => ({ demo: current.demo }));
@@ -100,7 +100,7 @@ export function useMissionNavigation(data: MapData, enabled: boolean, explicit: 
   useEffect(() => {
     if (!deviated || !mission || !position || !trip) return;
     const timer = setTimeout(() => {
-      const next = routeTo(position, mission, data.at);
+      const next = routeTo(position, mission, data.missionAt);
       if (!next) {
         inform('No connected route. Move to a public path.');
         setWalk(current => ({ ...current, deviated: false, trip: undefined }));
@@ -113,7 +113,7 @@ export function useMissionNavigation(data: MapData, enabled: boolean, explicit: 
       } }));
     }, demo ? 400 : 1500);
     return () => clearTimeout(timer);
-  }, [deviated, mission, position?.x, position?.y, trip, data.at, demo]);
+  }, [deviated, mission, position?.x, position?.y, trip, data.missionAt, demo]);
 
   useEffect(() => {
     if (!gps.visible || !enabled || !demo || !trip?.walking) return;
@@ -146,7 +146,7 @@ export function useMissionNavigation(data: MapData, enabled: boolean, explicit: 
   const message = notice || (deviated ? 'Recalculating route…' :
     !demo && !gpsEnabled ? 'Choose a location source.' :
     !demo && gps.message ? gps.message :
-    !demo && USE_MOCKS ? 'GPS cannot guide you to a simulated mission.' :
+    !demo && DEMO_MODE ? 'GPS cannot guide you to a simulated mission.' :
     !route && available ? 'No connected path to this mission.' :
     !mission && suggest && enabled ? 'No reachable missions in this window.' : '');
 

@@ -78,7 +78,7 @@ export function MissionNavigationSheet({ nav, at, compact, expanded, start, rece
         <Label style={action}>View missions</Label>
       </Press>}
       {expanded && <Label style={[ui.small, { lineHeight: 20 }]}>
-        {demo ? 'Demo Location uses illustrative 2025 mission positions and an assumed scale. Long-press a walkway to move. A detour pauses the simulated walk and updates the route. ' : ''}
+        {demo ? 'Demo Location simulates GPS and uses an estimated scale. Long-press a walkway to move. A detour pauses the simulated walk and updates the route. ' : ''}
         Reaching the destination does not complete the mission. Upload a qualifying recording for validation.
       </Label>}
       {!expanded && demo && !trip && route && <Label style={[small, { textAlign: 'center' }]}>

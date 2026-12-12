@@ -3,6 +3,7 @@ export const H = 1020;
 export type Point = { x: number; y: number };
 export type Landmark = Point & {
   id: string;
+  stageId?: string;
   name: string;
   kind: 'stage' | 'music' | 'gate' | 'food' | 'bar' | 'medical' | 'vip' | 'wc' | 'activation' | 'atm';
   note: string;

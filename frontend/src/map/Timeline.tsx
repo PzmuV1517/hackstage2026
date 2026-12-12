@@ -73,7 +73,7 @@ export function Timeline({ data, compact, expanded }: { data: MapData; compact: 
         {days.map((start, i) => <Press key={start} disabled={i === day} accessibilityState={{ selected: i === day }}
           onPress={() => changeDay(i)} style={[glass, { backgroundColor: i === day ? color.silver : color.glass,
             height: 25, paddingHorizontal: 8 }]}>
-          <Label style={{ color: i === day ? color.bg : color.text, fontSize: 11, fontFamily: fonts.medium }}>{date(start)}</Label>
+          <Label style={{ color: i === day ? color.bg : color.text, fontSize: 11, fontFamily: fonts.medium }}>{date(days.length === 1 ? at : start)}</Label>
         </Press>)}
         {days.length === 1 && <Label style={{ color: color.secondary, fontSize: 11 }}>{zone(at)}</Label>}
       </View>

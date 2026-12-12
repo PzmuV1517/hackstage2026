@@ -3,7 +3,7 @@ import { Pressable, RefreshControl, ScrollView, StyleSheet, View, useWindowDimen
 import { useFocusEffect } from 'expo-router';
 import Animated, { useReducedMotion } from 'react-native-reanimated';
 import { Flag } from 'lucide-react-native';
-import { USE_MOCKS } from '../../../src/api';
+import { DEMO_MODE } from '../../../src/api';
 import { AnimatedTabs } from '../../../src/components/AnimatedTabs';
 import { Button, Label, Pending } from '../../../src/components/UI';
 import { Header, type Panel } from '../../../src/map/MapControls';
@@ -41,7 +41,7 @@ export default function Missions() {
         <Animated.View entering={reduced ? undefined : enter()} style={{ paddingHorizontal: 9 }}>
           <View style={[ui.row, { flexWrap: 'wrap', columnGap: 16 }]}>
             <Label accessibilityRole="header" style={[ui.title, { fontSize: compact ? 34 : 38, letterSpacing: -0.8, lineHeight: compact ? 40 : 44 }]}>Missions</Label>
-            {USE_MOCKS && <View style={{ borderColor: '#bd6afa', borderWidth: 1, borderRadius: 16,
+            {DEMO_MODE && <View style={{ borderColor: '#bd6afa', borderWidth: 1, borderRadius: 16,
               backgroundColor: '#21152b', paddingHorizontal: 10, paddingVertical: 4 }}>
               <Label style={{ color: '#cf80ff', fontSize: compact ? 12 : 13, fontFamily: fonts.medium, letterSpacing: -0.3 }}>Demo missions</Label>
             </View>}
@@ -73,7 +73,7 @@ export default function Missions() {
           {!visible?.length && <Animated.View entering={reduced ? undefined : enter(100)} style={[styles.surface, ui.center, { padding: 26, gap: 10 }]}>
             <Flag size={24} color={color.purple} />
             <Label style={{ fontFamily: fonts.heading, textAlign: 'center' }}>
-              {filter === 2 ? 'No completed missions yet' : filter === 1 ? 'No missions available in this window' : 'No missions for this festival yet'}
+              {filter === 2 ? 'No completed missions yet' : filter === 1 || DEMO_MODE ? 'No missions available in this window' : 'No missions for this festival yet'}
             </Label>
             <Button onPress={filter ? () => select(0) : reload}>
               <Label style={{ color: color.accent }}>{filter ? 'See all missions' : 'Refresh'}</Label>
