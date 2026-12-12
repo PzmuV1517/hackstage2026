@@ -1,0 +1,13 @@
+{
+  "items": [{
+    "id": "c_1",
+    "songPlayId": "sp_1",
+    "status": "ready",
+    "url": "https://example.com/clips/c_1.mp4",
+    "thumbnailUrl": "https://example.com/clips/c_1.jpg",
+    "durationS": 12,
+    "sourceCount": 2,
+    "createdAt": "2025-07-11T11:00:00+03:00",
+    "festival": { "name": "Beach, Please!", "startsAt": "2025-07-10T18:00:00+03:00" }
+  }]
+}
