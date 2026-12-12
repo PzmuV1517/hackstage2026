@@ -3,7 +3,9 @@
 1. Beats + loudness come from the studio track.
 2. Every beat-aligned window of CLIP_S that the cameras cover without gaps is scored by
    loudness (chorus / drop) x how many cameras cover it (more angles to cut between); the best wins.
-3. Cuts land every CUT_BEATS beats, rotating through the cameras (least used first, never the same twice in a row).
+3. Shots hold a bar (BAR_BEATS) and only cut every FAST_BEATS in the loudest moments, so the edit breathes with the song.
+4. Cuts sweep across the crowd like a slow pan: the next camera is the nearest one further along the current
+   direction (left -> center -> right), reversing at the end, so consecutive shots are neighbouring angles.
 """
 import subprocess
 import sys
@@ -15,8 +17,10 @@ import numpy as np
 from app.pipeline.sync import FPS, HOP, load_audio
 
 CLIP_S = 30.0  # target clip length (a reel)
-CUT_BEATS = 2  # cut every 2 beats (~1 s at 120 BPM)
-FALLBACK_CUT_S = 1.0  # when no beat is found
+BAR_BEATS = 4  # normal shot: one bar (~1.9 s at 129 BPM)
+FAST_BEATS = 2  # shot length in the loudest moments
+FAST_LOUD = 0.8  # "loudest" = loudness at the cut >= this share of the window's max
+FALLBACK_CUT_S = 2.0  # when no beat is found
 W, H = 720, 1280  # portrait, like the phones that filmed it
 
 
@@ -50,6 +54,7 @@ def plan(segments_by_video, beats, loudness):
     """-> (start, end, [(path, video_start, song_start, duration), ...]) or None."""
     segs = [(s["songStartS"], s["songStartS"] + s["durationS"], s["videoStartS"], p)
             for p, ss in segments_by_video.items() for s in ss]
+    pos = {p: (ss[0].get("x") or 0.0, ss[0].get("y") or 0.0) for p, ss in segments_by_video.items()}
     if not segs:
         return None
     n = int(max(b for _, b, _, _ in segs) * FPS) + 1
@@ -79,17 +84,39 @@ def plan(segments_by_video, beats, loudness):
         return None
     _, start, end = best
 
-    cuts = [b for b in beats if start < b < end][CUT_BEATS - 1::CUT_BEATS] if beats else list(np.arange(start + FALLBACK_CUT_S, end, FALLBACK_CUT_S))
+    if beats:
+        inside = [b for b in beats if start < b < end]
+        win_loud = loud[int(start * FPS):int(end * FPS)].max() or 1
+        cuts, i = [], 0
+        while i < len(inside):
+            fast = loud[min(int(inside[i] * FPS), n - 1)] >= FAST_LOUD * win_loud
+            i += FAST_BEATS if fast else BAR_BEATS
+            if i - 1 < len(inside):
+                cuts.append(inside[i - 1])
+    else:
+        cuts = list(np.arange(start + FALLBACK_CUT_S, end, FALLBACK_CUT_S))
     edges = [start] + [c for c in cuts if c - start > 0.3 and end - c > 0.3] + [end]
-    shots, used, last = [], {}, None
+
+    def x(p):
+        return pos[p][0]
+
+    shots, last, direction = [], None, 1
     for t, nxt in zip(edges, edges[1:]):
         while t < nxt - 0.05:
             covering = [s for s in segs if s[0] <= t + 0.01 and s[1] > t + 0.05]
-            # never the same camera twice in a row if avoidable, then the least used, then the one covering the whole slot
-            a, b, vs, p = min(covering, key=lambda s: (s[3] == last and len({c[3] for c in covering}) > 1, used.get(s[3], 0), -min(s[1], nxt)))
+            others = [s for s in covering if s[3] != last] or covering
+            if last is None:  # start at the camera on the side we sweep from
+                pick = min(others, key=lambda s: (x(s[3]) * direction, -min(s[1], nxt)))
+            else:
+                ahead = [s for s in others if (x(s[3]) - x(last)) * direction > 0]
+                if not ahead:  # end of the row: turn around
+                    direction = -direction
+                    ahead = [s for s in others if (x(s[3]) - x(last)) * direction > 0] or others
+                pick = min(ahead, key=lambda s: (abs(x(s[3]) - x(last)), -min(s[1], nxt)))
+            a, b, vs, p = pick
             d = min(b, nxt) - t
             shots.append((p, vs + (t - a), t, d))
-            used[p], last, t = used.get(p, 0) + 1, p, t + d
+            last, t = p, t + d
     return start, end, shots
 
 
@@ -129,14 +156,20 @@ if __name__ == "__main__":  # self-check: python3 -m app.pipeline.clips (from ba
     # 60 s song, quiet first half, loud second half; cameras: a covers 0-60, b and c cover 35-60
     loud = np.where(np.arange(int(60 * FPS)) < 30 * FPS, 0.2, 1.0)
     beats = list(np.arange(0, 60, 0.5))
-    segs = {"a": [{"songStartS": 0, "videoStartS": 5, "durationS": 60}],
-            "b": [{"songStartS": 35, "videoStartS": 0, "durationS": 25}],
-            "c": [{"songStartS": 35, "videoStartS": 0, "durationS": 25}]}
+    segs = {"a": [{"songStartS": 0, "videoStartS": 5, "durationS": 60, "x": 0.1, "y": 0.5}],
+            "b": [{"songStartS": 35, "videoStartS": 0, "durationS": 25, "x": 0.5, "y": 0.5}],
+            "c": [{"songStartS": 35, "videoStartS": 0, "durationS": 25, "x": 0.9, "y": 0.5}],
+            "d": [{"songStartS": 35, "videoStartS": 0, "durationS": 25, "x": 0.55, "y": 0.5}]}
     s, e, shots = plan(segs, beats, loud)
     assert 30 <= s <= 35.5 and e - s <= CLIP_S + 1e-6, (s, e)  # the loud, multi-camera part, not the intro
     assert abs(sum(d for *_, d in shots) - (e - s)) < 1e-6  # covers the window exactly
-    assert max(d for *_, d in shots) <= 1.0 + 1e-6, shots  # aggressive cuts: 2 beats = 1 s
-    assert all(x[0] != y[0] for x, y in zip(shots, shots[1:]) if x[2] >= 35), shots  # never the same camera twice once 3 cover
+    lens = sorted({round(d, 2) for *_, d in shots})
+    assert set(lens) <= {1.0, 2.0} | {round(shots[0][3], 2), round(shots[-1][3], 2)}, lens  # 2 beats in loud parts, a bar elsewhere
+    assert all(x[0] != y[0] for x, y in zip(shots, shots[1:]) if x[2] >= 35), shots  # never the same camera twice once several cover
+    multi = [p for p, _, t0, _ in shots if t0 >= 35]
+    xs = {"a": 0.1, "b": 0.5, "d": 0.55, "c": 0.9}
+    assert all(abs(xs[p] - xs[q]) <= 0.4 for p, q in zip(multi, multi[1:])), multi  # neighbours only: never a <-> c across the crowd
+    assert set(multi) == set(xs), multi  # the sweep still visits every camera
     a_shot = next(x for x in shots if x[0] == "a")
     assert abs(a_shot[1] - (5 + a_shot[2])) < 1e-6  # video time = videoStart + (song time - songStart)
     print("clips self-check OK", round(s, 2), round(e, 2), len(shots), "shots", file=sys.stderr)

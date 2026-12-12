@@ -80,7 +80,7 @@ def process_video(video_id, path):
 
 
 def process_clip(clip_id, song_play_id):
-    rows = q("""SELECT v.id, v.storage_key, s.song_start_s, s.video_start_s, s.duration_s FROM segments s JOIN videos v ON v.id = s.video_id
+    rows = q("""SELECT v.id, v.storage_key, v.x, v.y, s.song_start_s, s.video_start_s, s.duration_s FROM segments s JOIN videos v ON v.id = s.video_id
                 WHERE s.song_play_id = %s AND v.status = 'accepted' ORDER BY s.song_start_s""", song_play_id)
     try:
         with tempfile.TemporaryDirectory() as tmp:
@@ -90,7 +90,8 @@ def process_clip(clip_id, song_play_id):
                 if not local.exists():
                     storage.get(r["storage_key"], local)
                 by_video.setdefault(str(local), []).append(
-                    {"songPlayId": song_play_id, "songStartS": r["song_start_s"], "videoStartS": r["video_start_s"], "durationS": r["duration_s"]})
+                    {"songPlayId": song_play_id, "songStartS": r["song_start_s"], "videoStartS": r["video_start_s"], "durationS": r["duration_s"],
+                     "x": r["x"], "y": r["y"]})
             if not by_video:
                 raise ValueError("no synced videos for this song")
             out = Path(tmp) / "clip.mp4"
