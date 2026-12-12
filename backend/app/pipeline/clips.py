@@ -9,11 +9,7 @@ as possible, and cut between them where they overlap. Owner: BE1.
    clip follows the show in the order it happened.
 3. Where 2+ cameras cover, cut on the beat: a bar per shot, FAST_BEATS in the loudest moments, sweeping between
    neighbouring cameras (left -> center -> right and back). A lone camera just keeps rolling.
-4. Sometimes the sound cuts to the camera's own audio (live mix + crowd) for one bar, starting on a bar line at the
-   biggest hits, preferably on the beat the picture cuts to that camera (picture and sound switch together). Only sound that
-   clearly matches the song and isn't distorted. Built as an effect so it's unmistakable (the PA plays the studio
-   track, so a plain swap sounds the same): the studio muffles on the beat before, then a hard cut to the raw stage
-   sound +6 dB, eased back out to the studio track.
+4. The sound is only the cameras' own audio: whichever phone is on screen, level-matched, crossfaded at the cuts.
 """
 import json
 import subprocess
@@ -23,7 +19,7 @@ from pathlib import Path
 
 import numpy as np
 
-from app.pipeline.sync import FPS, HOP, chroma, load_audio
+from app.pipeline.sync import FPS, HOP, load_audio
 
 CLIP_S = 60.0  # target clip length
 LEAD_BEATS = 8  # start 2 bars before the impact
@@ -33,17 +29,9 @@ FAST_BEATS = 2  # shot length in the loudest moments
 FAST_LOUD = 0.8  # "loudest" = loudness at the cut >= this share of the window's max
 FALLBACK_CUT_S = 2.0  # when no beat is found
 MIN_SHOT_S = 0.5  # never cut to a camera that can't hold this long
-LIVE_MIN = 0.6  # clarity: chroma similarity of the camera's sound with the studio track (live phone audio peaks ~0.6-0.8)
-LIVE_MAX_CLIPPED = 0.002  # share of clipped samples above which the camera's sound counts as distorted
-LIVE_SHARE = 0.30  # at most this much of the clip uses live sound
-LIVE_BEATS = 8  # a live moment lasts two bars
-MAX_SHORT = 3  # live moments cut short (camera or shot ends before LIVE_BEATS): at most this many per clip
-LIVE_IN_S, LIVE_OUT_S = 0.01, 0.15  # punch in to the real stage, ease back out to the studio track
-LIVE_GAIN = 2.0  # +6 dB over the studio level, soft-limited: the real stage hits harder
-PRE_S = 0.45  # muffle the studio track this long before the hit (about a beat)
-PRE_CUTOFF_HZ = 400  # ...down to this (heard from outside the venue)
-CUT_BONUS = 0.05  # impact bonus when the picture cuts to that camera on the same beat
 AR = 44100  # output audio rate
+PHONE_RMS = 0.12  # every camera's sound is brought to this level
+PHONE_FADE_S = 0.04  # ...and crossfaded at each cut
 TIME_TOL_S = 8.0  # phone clocks + capture start: segments of one pass agree on the song's real start within this
 W, H = 720, 1280  # portrait, like the phones that filmed it
 
@@ -191,59 +179,25 @@ def pcm(path, ss, dur):
     return np.frombuffer(raw, np.float32).reshape(-1, 2)
 
 
-def clarity(cam, song, vs, t, d):
-    """Chroma similarity of the camera's sound with the studio track over the shot."""
-    a, k, n = int(vs * FPS), int(t * FPS), int(d * FPS)
-    x, y = cam[a:a + n], song[k:k + n]
-    m = min(len(x), len(y))
-    ok = x[:m].any(1) & y[:m].any(1)
-    return float((x[:m][ok] * y[:m][ok]).sum(1).mean()) if ok.any() else 0.0
-
-
-def pick_live(cands, clip_s):
-    """cands: [(t, duration, clarity, clipped share, impact, path, video start, short)] live pieces starting on bar
-    lines. -> the pieces that use live sound: clear and undistorted, biggest impact first, not overlapping, up to
-    LIVE_SHARE of the clip, at most MAX_SHORT of them cut short."""
-    picked, total, shorts = [], 0.0, 0
-    for c in sorted(cands, key=lambda c: -c[4]):
-        t, d, clear, clipped = c[:4]
-        short = len(c) > 7 and c[7]
-        if (clear >= LIVE_MIN and clipped <= LIVE_MAX_CLIPPED and total + d <= LIVE_SHARE * clip_s
-                and (not short or shorts < MAX_SHORT) and all(t + d <= p[0] or p[0] + p[1] <= t for p in picked)):
-            picked.append(c)
-            total += d
-            shorts += short
-    return sorted(picked)
-
-
-def muffle(x):
-    """Low-pass sweep: the chunk fades from full range to PRE_CUTOFF_HZ, so the hit lands harder."""
-    if len(x) < 64:
-        return x
-    spec = np.fft.rfft(x, axis=0)
-    spec[np.fft.rfftfreq(len(x), 1 / AR) > PRE_CUTOFF_HZ] = 0
-    dull = np.fft.irfft(spec, n=len(x), axis=0).astype(np.float32)
-    ramp = np.linspace(0, 1, len(x), dtype=np.float32)[:, None]
-    return x * (1 - ramp) + dull * ramp
-
-
-def mix(studio, lives, start):
-    """studio: stereo pcm of the clip window; lives: [(t, pcm)] camera sound placed at song time t.
-    Each live piece is level-matched to the studio under it (+LIVE_GAIN), punched in and eased out."""
-    out, fi, fo = studio.copy(), int(LIVE_IN_S * AR), int(LIVE_OUT_S * AR)
-    for t, live in lives:
-        a = int((t - start) * AR)
-        n = min(len(live), len(out) - a)
-        if n <= fi + fo:
+def phone_track(shots, start, end):
+    """The soundtrack: each shot's own camera audio, level-matched and crossfaded at the cuts. Nothing from the studio track."""
+    out, f = np.zeros((int((end - start) * AR), 2), np.float32), int(PHONE_FADE_S * AR)
+    for path, vs, t, d in shots:
+        if not path:
             continue
-        under = out[a:a + n].copy()
-        p0 = max(0, a - int(PRE_S * AR))
-        out[p0:a] = muffle(out[p0:a])
-        gain = LIVE_GAIN * np.clip(np.sqrt((under ** 2).mean() / max((live[:n] ** 2).mean(), 1e-9)), 0.25, 8.0)
-        w = np.ones(n, np.float32)
-        w[:fi], w[-fo:] = np.linspace(0, 1, fi), np.linspace(1, 0, fo)
-        out[a:a + n] = under * (1 - w[:, None]) + np.tanh(live[:n] * gain) * w[:, None]
-    return out
+        lead = min(PHONE_FADE_S, vs)
+        x = pcm(path, vs - lead, d + lead + PHONE_FADE_S)
+        if not len(x):
+            continue
+        x = x * (PHONE_RMS / max(float(np.sqrt((x ** 2).mean())), 1e-6))
+        w = np.ones(len(x), np.float32)
+        k = min(2 * f, len(x) // 2)
+        w[:k], w[len(x) - k:] = np.linspace(0, 1, k), np.linspace(1, 0, k)
+        a = int((t - start - lead) * AR)
+        lo, hi = max(a, 0), min(a + len(x), len(out))
+        if hi > lo:
+            out[lo:hi] += (x * w[:, None])[lo - a:hi - a]
+    return np.tanh(out)
 
 
 SIZES = {"9:16": (720, 1280), "16:9": (1280, 720), "1:1": (1080, 1080)}
@@ -285,7 +239,7 @@ def original_size(stream):
 
 
 def render_edit(song_play, shots, out_path, *, credits, aspect, watermark):
-    """Render the ordered, trimmed shots with the studio master."""
+    """Render the ordered, trimmed shots; the sound is each shot's own camera audio (phone_track)."""
     # Confirm actual media bounds before publishing a custom render, including older uploads
     # with no stored duration. Allow one frame of container timestamp rounding.
     sources = {path: probe(path, "v:0") for path in dict.fromkeys(s[0] for s in shots)}
@@ -296,15 +250,15 @@ def render_edit(song_play, shots, out_path, *, credits, aspect, watermark):
                 raise ValueError("Selected range exceeds recording duration")
     width, height = original_size(sources[shots[0][0]]) if aspect == "original" else SIZES[aspect]
     cmd = ["ffmpeg", "-y", "-loglevel", "error"]
-    audio = []
+    timeline, elapsed_s = [], 0.0
     for path, vs, start, duration in shots:
         cmd += ["-threads", "2", "-ss", f"{vs:.6f}", "-t", f"{duration:.6f}", "-i", str(path)]
-        # Keep a single continuous audio interval across simple camera changes.
-        if audio and abs(audio[-1][1] - start) < 0.001:
-            audio[-1][1] = start + duration
-        else:
-            audio.append([start, start + duration])
-    cmd += ["-i", str(song_play["audioPath"])]
+        timeline.append((path, vs, elapsed_s, duration))  # placed on the edit's own clock, not the song's
+        elapsed_s += duration
+    tmp = tempfile.TemporaryDirectory()
+    wav = Path(tmp.name) / "audio.f32"
+    wav.write_bytes(phone_track(timeline, 0.0, elapsed_s).astype(np.float32).tobytes())
+    cmd += ["-f", "f32le", "-ar", str(AR), "-ac", "2", "-i", str(wav)]
     fit = (f"scale={width}:{height}:force_original_aspect_ratio=decrease,"
            f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,fps=30,setsar=1,setpts=PTS-STARTPTS")
     # Round cumulative boundaries so fractional frames don't build up at each cut.
@@ -323,22 +277,23 @@ def render_edit(song_play, shots, out_path, *, credits, aspect, watermark):
         face = f"fontfile={font}:" if Path(font).exists() else ""
         video += f",drawtext={face}text=crowdly.:fontsize={max(14, width // 28)}:fontcolor=0xC5FF38:x=w-tw-24:y=h-th-24:shadowy=2"
     filters.append(video + "[v]")
-    for i, (start, end) in enumerate(audio):
-        filters.append(f"[{len(shots)}:a]atrim=start={start:.6f}:end={end:.6f},asetpts=PTS-STARTPTS[a{i}]")
-    filters.append("".join(f"[a{i}]" for i in range(len(audio))) + f"concat=n={len(audio)}:v=0:a=1[a]")
     if credits:
         cmd += ["-metadata", "artist=" + ", ".join(dict.fromkeys(credits[s[0]] for s in shots))]
-    cmd += ["-filter_complex_threads", "2", "-filter_complex", ";".join(filters), "-map", "[v]", "-map", "[a]",
+    cmd += ["-filter_complex_threads", "2", "-filter_complex", ";".join(filters), "-map", "[v]", "-map", f"{len(shots)}:a",
             "-map_metadata", "-1", "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p",
             "-c:a", "aac", "-b:a", "160k", "-shortest", "-movflags", "+faststart", str(out_path)]
-    subprocess.run(cmd, check=True)
+    try:
+        subprocess.run(cmd, check=True)
+    finally:
+        tmp.cleanup()
     return len({shot[0] for shot in shots})
 
 
 def render_clip(song_play, segments_by_video, out_path, *, credits=None):
     """song_play: SongPlay dict with "audioPath"; segments_by_video: {local_video_path: [segment, ...]}.
     Writes the mp4 to out_path. Each shot is encoded on its own (memory stays flat), the shots are joined
-    without re-encoding, and the audio (studio track, sometimes the camera's live sound) is mixed in numpy."""
+    without re-encoding, and the sound is the cameras' own audio (phone_track). The studio track is only used
+    to find the beats and the clip window."""
     song_audio = load_audio(song_play["audioPath"])
     beats, loud = beats_and_loudness(song_audio)
     p = plan(segments_by_video, beats, loud)
@@ -348,31 +303,7 @@ def render_clip(song_play, segments_by_video, out_path, *, credits=None):
     sources = dict.fromkeys(path for path, *_ in shots if path)
     attribution = ["-metadata", "artist=" + ", ".join(dict.fromkeys(credits[path] for path in sources))] if credits else []
 
-    # live-sound candidates: one bar starting on each bar line, scored by the impact of that beat (+bonus at a cut)
-    k = max(1, int(FPS))
-    smooth = np.convolve(loud, np.ones(k) / k, "same")
-    impact = lambda t: smooth[int(t * FPS):int((t + 2) * FPS)].mean() - smooth[max(0, int((t - 2) * FPS)):int(t * FPS)].mean()
-    song_chroma, cam_chroma, cands = chroma(song_audio), {}, []
-    bars = beats[::LIVE_BEATS]
-    for path, vs0, t0, d0 in shots:
-        if not path:
-            continue
-        if path not in cam_chroma:
-            cam_chroma[path] = chroma(load_audio(path))
-        for t in [t0] + [b for b in bars if t0 + 0.3 < b < t0 + d0 - 0.8]:
-            after = [b for b in beats if t + 0.05 < b <= t0 + d0]
-            short = len(after) < LIVE_BEATS
-            d = (t0 + d0 if short else after[LIVE_BEATS - 1]) - t
-            if d < 0.8:
-                continue
-            vs = vs0 + (t - t0)
-            live = pcm(path, vs, d)
-            clipped = float((np.abs(live) >= 0.98).mean()) if len(live) else 1.0
-            cands.append((t, d, clarity(cam_chroma[path], song_chroma, vs, t, d), clipped,
-                          float(impact(t)) + (CUT_BONUS if t == t0 else 0.0), path, vs, short))
-    live = pick_live(cands, end - start)
-    audio = mix(pcm(song_play["audioPath"], start, end - start), [(t, pcm(path, v, d)) for t, d, _, _, _, path, v, _ in live], start)
-
+    audio = phone_track(shots, start, end)
     fit = f"scale={W}:{H}:force_original_aspect_ratio=decrease,pad={W}:{H}:(ow-iw)/2:(oh-ih)/2,fps=30,setsar=1"
     with tempfile.TemporaryDirectory() as tmp:
         files = []
@@ -389,7 +320,7 @@ def render_clip(song_play, segments_by_video, out_path, *, credits=None):
                         "-f", "f32le", "-ar", str(AR), "-ac", "2", "-i", str(wav),
                         "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest",
                         *attribution, "-movflags", "+faststart", str(out_path)], check=True)
-    return {"sourceCount": len(sources), "live": [(round(t, 1), round(d, 1)) for t, d, *_ in live]}
+    return {"sourceCount": len(sources)}
 
 
 if __name__ == "__main__":  # self-check: python3 -m app.pipeline.clips (from backend/)
@@ -423,22 +354,13 @@ if __name__ == "__main__":  # self-check: python3 -m app.pipeline.clips (from ba
              "c": [{"songStartS": 45, "videoStartS": 0, "durationS": 15, "capturedAtS": 1105}],
              "d": [{"songStartS": 50, "videoStartS": 0, "durationS": 5}]}  # no time: kept
     assert sorted(same_pass(timed)) == ["a", "b", "d"], same_pass(timed)
-    # live sound: clear + undistorted only, loudest first, capped at LIVE_SHARE
-    cands = [(0, 2.0, 0.80, 0.0, 0.9), (2, 2.0, 0.50, 0.0, 1.0), (4, 2.0, 0.90, 0.05, 1.0), (6, 2.0, 0.70, 0.0, 0.5),
-             (8, 2.0, 0.75, 0.0, 0.7), (1, 2.0, 0.95, 0.0, 0.95)]
-    got = [c[0] for c in pick_live(cands, 13.4)]
-    assert got == [1, 8], got  # 2 unclear, 4 distorted, 0 overlaps the bigger hit 1; 30% of 13.4 s = 4 s -> two pieces
-    shorts = [(10 * i, 1.0, 0.9, 0.0, 1.0 - i / 10, None, 0, True) for i in range(6)] + [(100, 3.7, 0.9, 0.0, 0.1, None, 0, False)]
-    got = pick_live(shorts, 1000)
-    assert sum(c[7] for c in got) == MAX_SHORT and any(not c[7] for c in got), got  # at most 3 short ones, full ones still allowed
-    studio = np.full((AR, 2), 0.05, np.float32)
-    out = mix(studio, [(0.6, np.full((AR // 4, 2), 0.01, np.float32))], 0.0)
-    want = np.tanh(0.05 * LIVE_GAIN)
-    assert abs(out[int(0.7 * AR)][0] - want) < 1e-3, out[int(0.7 * AR)]  # level-matched to the studio under it, +6 dB, limited
-    assert abs(out[int((0.6 + LIVE_IN_S) * AR) + 1][0] - want) < 1e-3  # punched in within 10 ms
-    assert abs(out[0][0] - 0.05) < 1e-6  # nothing before the build-up touched
-    noise = np.random.default_rng(0).normal(0, 0.1, (AR, 2)).astype(np.float32)
-    dull = muffle(noise)
-    hi = lambda x: np.abs(np.fft.rfft(x[:, 0]))[np.fft.rfftfreq(len(x), 1 / AR) > 2000].mean()
-    assert hi(dull[-AR // 4:]) < 0.5 * hi(noise[-AR // 4:]), "the end of the build-up is muffled"
+    # phone audio: a loud and a quiet camera end up at the same level, with no gap at the cut
+    with tempfile.TemporaryDirectory() as tmp:
+        for name, vol in (("loud", 0.5), ("quiet", 0.05)):
+            subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", f"sine=frequency=440:duration=4,volume={vol}",
+                            "-ac", "2", f"{tmp}/{name}.wav"], check=True)
+        track = phone_track([(f"{tmp}/loud.wav", 0.5, 0.0, 1.5), (f"{tmp}/quiet.wav", 2.0, 1.5, 1.5)], 0.0, 3.0)
+        rms = lambda a, b: float(np.sqrt((track[int(a * AR):int(b * AR)] ** 2).mean()))
+        assert abs(rms(0.2, 1.3) - rms(1.7, 2.8)) < 0.01, (rms(0.2, 1.3), rms(1.7, 2.8))  # level-matched
+        assert rms(1.45, 1.55) > 0.5 * rms(0.2, 1.3)  # crossfade, not a dropout at the cut
     print("clips self-check OK", round(s, 2), round(e, 2), len(shots), "shots", file=sys.stderr)
