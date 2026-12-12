@@ -53,9 +53,10 @@ def process_video(video_id, path):
         x, y = to_map_xy(lat, lng)
         q("UPDATE videos SET lat = %s, lng = %s, x = %s, y = %s, location_source = %s WHERE id = %s", lat, lng, x, y, source, video_id)
 
-        ok, _ = is_festival_footage(path)
+        ok, reason, tags = is_festival_footage(path)
+        q("UPDATE videos SET tags = %s WHERE id = %s", tags, video_id)
         if not ok:
-            return reject(video_id, "not_festival")
+            return reject(video_id, reason)
         if one("""SELECT 1 FROM videos WHERE id <> %s AND status = 'accepted' AND captured_at = %s AND lat = %s AND lng = %s""", video_id, captured, lat, lng):
             return reject(video_id, "duplicate")  # ponytail: same time+place = same file; perceptual hashing if re-encodes get through
 

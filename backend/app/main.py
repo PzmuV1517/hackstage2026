@@ -16,6 +16,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from app import storage
 from app.db import one, q
 from app.festival import FESTIVAL, PERFORMANCES, SONG_PLAYS, SONGS_DIR, song_play
+from app.pipeline.filter import get_prompt, set_prompt
 from app.pipeline.missions import missions_for_user
 from app.pipeline.run import process_clip, process_video
 
@@ -57,7 +58,7 @@ def video_out(r):
         "uploadedAt": r["uploaded_at"], "capturedAt": r["captured_at"], "durationS": r["duration_s"],
         "url": storage.url(r["preview_key"] or r["storage_key"]), "thumbnailUrl": storage.url(r["thumb_key"]),
         "location": r["x"] is not None and {"x": r["x"], "y": r["y"], "source": r["location_source"]} or None,
-        "segments": r["segments"], "missionId": r["mission_id"],
+        "segments": r["segments"], "missionId": r["mission_id"], "tags": r["tags"],
     }
 
 
@@ -226,13 +227,13 @@ def dashboard():
                     count(*) FILTER (WHERE status = 'accepted')::int AS accepted, count(*) FILTER (WHERE status = 'rejected')::int AS rejected,
                     count(*) FILTER (WHERE status = 'accepted' AND location_source = 'metadata')::int AS metadata,
                     count(*) FILTER (WHERE status = 'accepted' AND location_source = 'apriltag')::int AS apriltag FROM videos""")
-    reasons = {r: 0 for r in ("missing_metadata", "outside_festival", "not_festival", "no_song_match", "duplicate", "moderated", "processing_failed")}
+    reasons = {r: 0 for r in ("missing_metadata", "outside_festival", "not_festival", "unusable", "no_song_match", "duplicate", "moderated", "processing_failed")}
     reasons |= {r["reject_reason"]: r["n"] for r in q("SELECT reject_reason, count(*)::int AS n FROM videos WHERE status = 'rejected' GROUP BY 1")}
     cams = {r["song_play_id"]: r["n"] for r in q("""SELECT s.song_play_id, count(DISTINCT s.video_id)::int AS n FROM segments s
                                                     JOIN videos v ON v.id = s.video_id WHERE v.status = 'accepted' GROUP BY 1""")}
     # ponytail: top moments = busiest minutes by accepted uploads; BE2 can swap in audio-based moments
     top = q("""SELECT date_trunc('minute', v.captured_at) AS at, count(*)::int AS count, min(s.song_play_id) AS "songPlayId"
-               FROM videos v LEFT JOIN segments s ON s.video_id = v.id WHERE v.status = 'accepted' GROUP BY 1 ORDER BY 2 DESC LIMIT 5""")
+               FROM videos v LEFT JOIN segments s ON s.video_id = v.id WHERE v.status = 'accepted' AND v.captured_at IS NOT NULL GROUP BY 1 ORDER BY 2 DESC LIMIT 5""")
     return {
         "videos": {k: counts[k] for k in ("total", "processing", "accepted", "rejected")},
         "rejectReasons": reasons,
@@ -240,3 +241,26 @@ def dashboard():
         "songPlays": [{"songPlayId": id, "title": sp["title"], "artist": sp["artist"], "cameras": cams.get(id, 0)} for id, sp in SONG_PLAYS.items()],
         "topMoments": top,
     }
+
+
+class VisionSettings(BaseModel):
+    prompt: str = Field(max_length=10000)  # vision/api.py MAX_PROMPT
+
+
+def vision_settings(fn, *args):
+    try:
+        return {"prompt": fn(*args)}
+    except Exception as e:
+        raise HTTPException(503, f"vision classifier unavailable (is vision/api.py running and VISION_URL set?): {e}")
+
+
+@app.get("/api/vision-settings")
+def get_vision_settings():
+    # TODO(auth): organizer only
+    return vision_settings(get_prompt)
+
+
+@app.put("/api/vision-settings")
+def put_vision_settings(body: VisionSettings):
+    # TODO(auth): organizer only
+    return vision_settings(set_prompt, body.prompt)
