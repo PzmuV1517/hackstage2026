@@ -25,6 +25,7 @@ export const demoTime = USE_MOCKS ? snapshot.at : undefined;
 export const demoStart = USE_MOCKS ? activity.items[0]?.at : undefined;
 type List<T> = { items: T[] };
 type Options = {
+  signal?: AbortSignal;
   method?: 'POST' | 'PATCH';
   userId?: string;
   body?: FormData | Record<string, string>;
@@ -60,7 +61,7 @@ async function request<T>(path: string, fixture: T, options: Options = {}): Prom
   const url = base + '/api' + path + (query.toString() ? '?' + query : '');
   let response: Response;
   try {
-    response = await fetch(url, { method: options.method ?? 'GET', headers, body });
+    response = await fetch(url, { method: options.method ?? 'GET', headers, body, signal: options.signal });
   } catch {
     throw new ApiError('Could not reach Crowdly. Check your connection and server URL.');
   }
@@ -78,10 +79,10 @@ export const getUserVideos = (userId: string) =>
   request(`/users/${id(userId)}/videos`, userVideos as List<Video>);
 export const getFestival = () => request('/festival', festival as Festival);
 export const getPerformances = () => request<List<Performance>>('/performances', performances);
-export const getMap = (at: ISODate, windowS = 300) =>
-  request<MapSnapshot>('/map', snapshot, { query: { at, windowS } });
-export const getActivity = (from: ISODate, to: ISODate, bucketS = 60) =>
-  request<List<ActivityBucket>>('/activity', activity, { query: { from, to, bucketS } });
+export const getMap = (at: ISODate, windowS = 300, signal?: AbortSignal) =>
+  request<MapSnapshot>('/map', snapshot, { query: { at, windowS }, signal });
+export const getActivity = (from: ISODate, to: ISODate, bucketS = 60, signal?: AbortSignal) =>
+  request<List<ActivityBucket>>('/activity', activity, { query: { from, to, bucketS }, signal });
 
 export function uploadVideo(userId: string, file: Blob | { uri: string; name: string; type: string }, missionId?: string) {
   const body = new FormData();
