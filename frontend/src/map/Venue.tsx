@@ -1,135 +1,188 @@
-import { useMemo, useRef, useState } from 'react';
-import { PanResponder, StyleSheet, View } from 'react-native';
-import {
-  AudioLines, Crown, CupSoda, DoorOpen, Flag, Focus, Layers, MapPin, Minus,
-  Plus, Utensils, X, type LucideIcon,
-} from 'lucide-react-native';
-import type { Festival, MapSnapshot, Mission } from '../../../contract/types';
-import { Button, Label } from '../components/UI';
-import { breakpoint, color, fonts, icon, radius, space, ui } from '../theme';
-import { clock } from '../utils/time';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Keyboard, Pressable, StyleSheet, View } from 'react-native';
+import { router, useLocalSearchParams } from 'expo-router';
 import { USE_MOCKS } from '../api';
-import { VideoMarkers } from './VideoMarkers';
-import { Schematic } from './Schematic';
+import { Label } from '../components/UI';
+import { Press, tick } from '../components/AnimatedTabs';
+import { color, ui } from '../theme';
+import { clock } from '../utils/time';
+import type { Pin } from './CoordinateAdapter';
+import { Details, Recordings } from './Details';
+import { Discovery, Header, initialLayers, Legend, Toolbar, type Panel } from './MapControls';
+import { MapLayers } from './MapLayers';
+import { MapSheet } from './MapSheet';
+import { Timeline } from './Timeline';
+import { useMapCamera } from './useMapCamera';
+import { useMapData } from './useMapData';
+import { LocationControls } from './navigation/LocationControls';
+import { MissionNavigationSheet } from './navigation/MissionNavigationSheet';
+import { approach, isMission } from './navigation/RouteCalculator';
+import { useMissionNavigation } from './navigation/useMissionNavigation';
+import { distance } from './navigation/WalkingGraph';
+import { H, type Point } from './MapGeometry';
 
-const places = {
-  stage: [AudioLines, color.accent], vip: [Crown, color.vip], entrance: [DoorOpen, color.gate],
-  sponsor: [CupSoda, color.sponsor], food: [Utensils, color.food], other: [MapPin, color.text],
-  mission: [Flag, color.accent],
-} as const;
-type Point = { x: number; y: number };
-type Preview = { title: string; detail: string };
-function Tool({ Icon, label, action, active }: { Icon: LucideIcon; label: string; action: () => void; active?: boolean }) {
-  return <Button accessibilityLabel={label} accessibilityState={{ selected: active }} onPress={action}
-    style={{ backgroundColor: active ? color.accent : color.bg }}>
-    <Icon color={active ? color.bg : color.text} size={icon.md} />
-  </Button>;
-}
-
-type Props = { festival: Festival; snapshot: MapSnapshot; mission?: Mission; dismiss: () => void };
-export function Venue({ festival, snapshot, mission, dismiss }: Props) {
+export function Venue(props: Parameters<typeof useMapData>[0]) {
   const [size, setSize] = useState({ width: 0, height: 0 });
-  const [preview, setPreview] = useState<Preview>();
-  const [filter, setFilter] = useState('All');
-  const [heat, setHeat] = useState(false);
-  const [zoom, setZoom] = useState(1);
-  const [pan, setPan] = useState({ x: 0, y: 0 });
-  const start = useRef(pan);
-  const narrow = size.width < breakpoint.tablet;
-  const w = size.width * zoom;
-  const inset = narrow ? 58 : 36;
-  const height = Math.max(0, size.height - inset - (narrow ? 58 : 32));
-  const h = height * zoom;
-  const dx = (size.width - w) / 2 + pan.x;
-  const dy = inset + (height - h) / 2 + pan.y;
-  const clamp = (n: number, max: number) => Math.min(max, Math.max(-max, n));
-  const drag = useMemo(() => PanResponder.create({
-    onMoveShouldSetPanResponder: (_, g) => zoom > 1 && Math.abs(g.dx) + Math.abs(g.dy) > 5,
-    onPanResponderGrant: () => { start.current = pan; },
-    onPanResponderMove: (_, g) => setPan({
-      x: clamp(start.current.x + g.dx, (w - size.width) / 2),
-      y: clamp(start.current.y + g.dy, (h - height) / 2),
-    }),
-  }), [zoom, w, h, height, pan, size]);
-
-  function scale(next: number) {
-    setPan({ x: pan.x * (next - 1) / (zoom - 1 || 1), y: pan.y * (next - 1) / (zoom - 1 || 1) });
-    setZoom(next);
-  }
-  function close() {
-    setPreview(undefined);
-    if (mission) dismiss();
-  }
-  const pins = [
-    ...festival.stages.map(s => ({ ...s, kind: 'stage' as const })),
-    ...festival.places,
-  ].filter(p => filter === 'All' || (filter === 'Stages' && p.kind === 'stage') || (filter === 'Places' && p.kind !== 'stage'));
-  if (mission) {
-    const duplicate = pins.findIndex(p => p.x === mission.x && p.y === mission.y);
-    if (duplicate >= 0) pins.splice(duplicate, 1);
-  }
-  const markers = mission ? [...pins, { ...mission, name: 'Mission', kind: 'mission' as const }] : pins;
-  const position = (p: Point) => ({ left: dx + p.x * w, top: dy + p.y * h });
-  const info = preview ?? (mission && { title: mission.title, detail: `Mission · ${clock(mission.startsAt)} – ${clock(mission.endsAt)}` });
-  return <View style={styles.venue} onLayout={e => setSize(e.nativeEvent.layout)} {...drag.panHandlers}>
-    <View pointerEvents="none" style={{ position: 'absolute', width: w, height: h, left: dx, top: dy }}>
-      <Schematic festival={festival} heat={heat ? snapshot.videos : []} />
-    </View>
-    {markers.map(p => {
-      const [Icon, tint] = places[p.kind];
-      const main = p.kind === 'stage' || p.kind === 'mission';
-      return <Button key={p.id} accessibilityLabel={p.name} style={[styles.pin, position(p)]}
-        onPress={() => setPreview({ title: p.name, detail: p.kind === 'mission' ? mission!.title : `${p.kind.toUpperCase()} · ${festival.name}` })}>
-        <View style={[styles.badge, ui.center, { backgroundColor: main ? tint : color.surface, borderColor: tint }]}>
-          <Icon color={main ? color.bg : tint} size={main ? 23 : 19} strokeWidth={2.3} />
-        </View>
-        <View pointerEvents="none" style={[styles.caption, ((narrow && p.kind === 'food') || p.kind === 'vip' || p.kind === 'entrance' || p.kind === 'stage') && { top: -21 }]}>
-          <Label style={[styles.name, { fontSize: narrow ? 12 : main ? 16 : 14 }]}>{p.name}</Label>
-        </View>
-      </Button>;
-    })}
-    {(filter === 'Videos' || filter === 'All') && <VideoMarkers snapshot={snapshot}
-      markers={markers} position={position} w={w} h={h} setPreview={setPreview} />}
-    <View style={styles.filters}>
-      {['All', 'Stages', 'Videos', 'Places'].map(name => {
-        const selected = name === filter;
-        return <Button key={name} accessibilityState={{ selected }} onPress={() => { close(); setFilter(name); }}
-          style={{ paddingHorizontal: narrow ? 10 : 18, backgroundColor: selected ? color.accent : color.bg }}>
-          <Label style={{ color: selected ? color.bg : color.text, fontSize: narrow ? 12 : 14, fontFamily: fonts.medium }}>{name}</Label>
-        </Button>;
-      })}
-    </View>
-    <View style={[styles.tools, { top: 12 }]}>
-      <Tool label="Toggle heatmap" Icon={Layers} active={heat} action={() => setHeat(!heat)} />
-      {zoom > 1 && <Tool label="Reset view" Icon={Focus} action={() => scale(1)} />}
-    </View>
-    <View style={[styles.tools, { bottom: 14, backgroundColor: color.bg, borderRadius: radius.pill, gap: 0 }]}>
-      {zoom < 4 && <Tool label="Zoom in" Icon={Plus} action={() => scale(zoom + 1)} />}
-      {zoom > 1 && <Tool label="Zoom out" Icon={Minus} action={() => scale(zoom - 1)} />}
-    </View>
-    <View style={styles.legend} pointerEvents="none">
-      <Label style={styles.note}>Schematic map{USE_MOCKS ? ` · Demo snapshot ${clock(snapshot.at)}` : ''}</Label>
-      {!snapshot.videos.length && <Label style={styles.note}>No videos in this window</Label>}
-    </View>
-    {info && <View style={[ui.between, styles.preview]}>
-      <View style={{ flex: 1, gap: space.xs }}>
-        <Label style={{ fontFamily: fonts.medium }}>{info.title}</Label>
-        <Label style={ui.small}>{info.detail}</Label>
-      </View>
-      <Tool Icon={X} label="Close preview" action={close} />
-    </View>}
+  return <View style={[ui.fill, { overflow: 'hidden' }]} onLayout={({ nativeEvent: { layout } }) => {
+    if (layout.width && layout.height) setSize({ width: layout.width, height: layout.height });
+  }}>
+    {!!size.height && <FestivalMap {...props} {...size} />}
   </View>;
 }
 
-const styles = StyleSheet.create({
-  venue: { flex: 1, overflow: 'hidden', backgroundColor: color.terrain },
-  filters: { position: 'absolute', left: 12, top: 12, flexDirection: 'row', gap: 5 },
-  tools: { position: 'absolute', right: 12, gap: space.sm },
-  pin: { position: 'absolute', width: 44, height: 44, marginLeft: -22, marginTop: -22 },
-  badge: { width: 38, height: 38, borderRadius: 19, borderWidth: 1.5 },
-  caption: { position: 'absolute', top: 44, width: 144, alignItems: 'center' },
-  name: { fontFamily: fonts.medium, textShadowColor: color.shadow, textShadowRadius: 4, textShadowOffset: { width: 0, height: 1 } },
-  legend: { position: 'absolute', bottom: 12, left: 12, gap: 3 },
-  note: { color: color.secondary, fontSize: 12, backgroundColor: color.bg, padding: 6, borderRadius: radius.sm },
-  preview: { position: 'absolute', left: 12, right: 68, maxWidth: 390, bottom: 12, backgroundColor: color.bg, padding: space.md, borderRadius: radius.md },
-});
+function FestivalMap({ width, height: total, ...props }: Parameters<typeof useMapData>[0] & { width: number; height: number }) {
+  const data = useMapData(props);
+  const { missionId } = useLocalSearchParams<{ missionId?: string }>();
+  const [panel, setPanel] = useState<Panel>();
+  const [filter, setFilter] = useState(0);
+  const [layers, setLayers] = useState(initialLayers);
+  const [opacity, changeOpacity] = useState(0.7);
+  const [snap, setSnap] = useState(total < 560 ? 0 : 1);
+  const [selected, setSelected] = useState<Pin>();
+  const [suggest, setSuggest] = useState(true);
+  const [collection, setCollection] = useState<Pin[]>([]);
+  const height = total - 81;
+  const stops = [Math.max(87, total * 0.13), Math.min(245, Math.max(207, total * 0.31)), Math.max(215, total * 0.69)];
+  const cover = stops[snap];
+  const missions = filter === 3;
+  const nav = useMissionNavigation(data, missions, selected?.kind === 'mission' ? selected : undefined,
+    suggest && !selected && layers.Missions);
+  const target = nav.mission ?? selected;
+  const pins = useMemo(() => missions ? data.pins.map(p => {
+    if (!isMission(p)) return p;
+    const entry = approach(p);
+    return entry ? { ...p, ...entry.point } : p;
+  }) : data.pins, [missions, data.pins]);
+  const camera = useMapCamera(width, height, stops[0], cover, () => nav.follow(false),
+    missions && nav.demo ? nav.place : undefined);
+  const lastFocus = useRef<Point | undefined>(undefined);
+  useEffect(() => {
+    if (nav.trip?.arrived && !snap) setSnap(1);
+  }, [nav.trip?.arrived]);
+  useEffect(() => {
+    if (!missions) return;
+    if (!nav.trip) {
+      if (nav.route) camera.frame(nav.route.points, cover);
+      else if (nav.mission) camera.focus(nav.mission);
+      else if (nav.position) camera.overview(cover);
+    }
+  }, [missions, nav.route, nav.mission, !!nav.trip]);
+  useEffect(() => {
+    if (!nav.following || !nav.position) { lastFocus.current = undefined; return; }
+    if (!lastFocus.current || distance(nav.position, lastFocus.current) > 5 || nav.trip?.arrived) {
+      camera.focus(nav.position);
+      lastFocus.current = nav.position;
+    }
+  }, [nav.following, nav.position?.x, nav.position?.y, nav.trip?.arrived]);
+
+  function recenter() {
+    if (!nav.position) { open('location'); return; }
+    if (nav.trip) nav.follow(true);
+    camera.focus(nav.position);
+  }
+  const activeVideos = data.pins.some(p => p.kind === 'video');
+  const artists = USE_MOCKS ? data.shows.filter(s => s.stageId === 'st_main').map(s => s.artist).join(', ') : '';
+  const caption = nav.mission ? nav.demo ? 'Demo Location · 2025 · Demo estimates' : 'GPS · 2025 demo mission'
+    : USE_MOCKS ? '2025 demo · ' + (data.inWindow && data.snapshot ?
+    'Illustrative pins at ' + clock(data.snapshot.at) : 'No map snapshot for this time') : 'API positions awaiting map alignment';
+
+  function open(next?: Panel) {
+    if (next !== 'search') Keyboard.dismiss();
+    setPanel(next);
+    if (next && snap === 2) changeSnap(1);
+  }
+  function changeSnap(index: number) {
+    if (nav.following && nav.position) camera.focus(nav.position, undefined, stops[index]);
+    else if (nav.route && !nav.trip) camera.frame(nav.route.points, stops[index]);
+    else if (selected && !nav.trip) camera.focus(selected, undefined, stops[index]);
+    else camera.resize(stops[index]);
+    setSnap(index);
+  }
+  function clear() {
+    nav.end();
+    setSuggest(false);
+    setSelected(undefined);
+    setCollection([]);
+    if (snap === 2) setSnap(1);
+  }
+  function choose(pin: Pin, group: Pin[] = []) {
+    open();
+    if (nav.trip && pin.id === nav.mission?.id) {
+      camera.focus(pin);
+      nav.follow(false);
+      return;
+    }
+    tick();
+    nav.end();
+    setSuggest(false);
+    setSelected(pin);
+    setCollection(group);
+    setSnap(1);
+    if (isMission(pin)) {
+      setFilter(3);
+      setLayers(old => ({ ...old, Missions: true }));
+    } else {
+      if (missions) setFilter(0);
+      camera.focus(pin, group.length > 1 ? 8 : undefined, stops[1]);
+    }
+  }
+  useEffect(() => {
+    if (!missionId) return;
+    const pin = data.pins.find(p => p.kind === 'mission' && p.id === missionId);
+    if (pin) choose(pin);
+    setFilter(3);
+    router.setParams({ missionId: undefined });
+  }, [missionId]);
+
+  function changeFilter(index: number) {
+    open();
+    if (missions && index === 3 && nav.trip) return;
+    clear();
+    setFilter(index);
+    if (index === 3) {
+      setSuggest(true);
+      setLayers(old => ({ ...old, Missions: true }));
+      setSnap(1);
+    }
+  }
+
+  return <>
+    <Header panel={panel} open={open} filter={filter} change={changeFilter} narrow={width < 380} />
+    <View style={{ flex: 1, overflow: 'hidden', backgroundColor: '#0b1618' }}>
+      <MapLayers camera={camera} pins={pins} layers={layers} filter={filter} opacity={opacity}
+        selected={target} choose={choose} navigation={missions ? nav : undefined} />
+      {panel && <Pressable accessibilityLabel="Dismiss panel" style={[StyleSheet.absoluteFill, { backgroundColor: '#04061142' }]}
+        onPress={() => open()} />}
+      {snap !== 2 && height - cover > 104 && <>
+        {panel !== 'layers' && panel !== 'location' && <Discovery pins={pins} choose={choose} panel={panel} open={open}
+          artists={artists} width={width} maxHeight={Math.max(96, Math.min(310, height - cover - 77))} />}
+        {missions && (!panel || panel === 'location') && <LocationControls nav={nav} compact={!snap} expanded={panel === 'location'}
+          toggle={() => open(panel ? undefined : 'location')}
+          reset={() => { open(); nav.reset(); setSuggest(true); camera.overview(cover); }} />}
+        {panel !== 'search' && panel !== 'location' && <Toolbar panel={panel} open={open} layers={layers} space={height - cover}
+          toggle={key => { if (!missions || key === 'Missions') clear(); setLayers(old => ({ ...old, [key]: !old[key] })); }}
+          opacity={opacity} changeOpacity={changeOpacity} zoom={factor => { camera.manual(); camera.zoom(factor); }}
+          locate={missions ? recenter : undefined}
+          fit={() => {
+            if (!missions) clear();
+            nav.follow(false);
+            const overviewSnap = missions && height - stops[1] >= camera.fit * H + 74 ? 1 : 0;
+            open(); setSnap(overviewSnap); camera.overview(stops[overviewSnap]);
+          }} />}
+        {layers.Heatmap && activeVideos && (filter === 0 || filter === 2) && !panel && height - cover > 250 &&
+          <Legend bottom={cover} />}
+      </>}
+      <MapSheet snap={snap} stops={stops} caption={caption} change={changeSnap} close={target ? clear : undefined}>
+        {!!data.error && <Press onPress={data.reload}><Label style={{ color: color.error }}>{data.error} · Retry</Label></Press>}
+        {nav.mission ? <MissionNavigationSheet nav={nav} at={data.at} compact={!snap} expanded={snap === 2}
+          close={clear} recenter={recenter} start={() => { setSelected(nav.mission); setSnap(1); nav.start(); }} />
+          : selected && !isMission(selected) ? <Details key={selected.id + collection.length} data={data} pin={selected} choose={choose}
+          collection={collection} compact={!snap} expanded={snap === 2} expand={() => changeSnap(2)} /> :
+          <>
+            <Timeline data={data} compact={!snap} expanded={snap === 2} />
+            {snap === 2 && <Recordings data={data} choose={choose} videos={data.videos} />}
+          </>}
+      </MapSheet>
+    </View>
+  </>;
+}
