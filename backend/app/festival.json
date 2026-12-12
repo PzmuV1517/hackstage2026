@@ -318,7 +318,22 @@
           "durationS": 180
         }
       ]
+    },
+    {
+      "id": "dontoliver",
+      "stageId": "st_2",
+      "artist": "Don Toliver",
+      "startsAt": "2026-07-10T23:45:00+03:00",
+      "endsAt": "2026-07-10T23:47:33+03:00",
+      "setlist": [
+        {
+          "id": "dontoliver_01",
+          "title": "E85",
+          "startsAt": "2026-07-10T23:45:00+03:00",
+          "durationS": 153
+        }
+      ]
     }
   ],
-  "_todo": "Setlists from setlist.fm; song start times are ESTIMATES (show start from the Euronews schedule + fixed song length) until the vision/videos annotations give real ones. Bounds centred on the demo clips' GPS; stage/place x,y still approximate."
+  "_todo": "Setlists from setlist.fm; song start times are ESTIMATES (show start from the Euronews schedule + fixed song length) until the vision/videos annotations give real ones. Bounds centred on the demo clips' GPS; stage/place x,y still approximate. DEMO ONLY: the Don Toliver performance is invented to host the E85 test clips (TikTok videos with planted metadata)."
 }

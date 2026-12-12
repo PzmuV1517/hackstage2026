@@ -1,9 +1,8 @@
 """Audio sync against the studio tracks in data/songs/. Owner: BE1.
 
 Video audio and studio tracks become chroma sequences (12 pitch classes per frame): robust to crowd noise,
-phone EQ and live vs studio timbre. The video is cut into windows; each window is matched against every
-candidate song (playing around capturedAt) and kept only if the match is clearly better than chance.
-Consecutive kept windows with the same offset merge into one segment.
+phone EQ and live vs studio timbre. Overlapping windows of the video vote for one offset per candidate song
+(songs playing around capturedAt); windows that agree with the winning offset merge into segments.
 """
 import subprocess
 from datetime import timedelta
@@ -18,10 +17,11 @@ HOP = 512  # ~46 ms per frame
 FPS = SR / HOP
 WINDOW_S = 4.0
 SLACK = timedelta(minutes=10)  # setlist times are estimates
-MIN_SCORE = 0.5  # mean cosine similarity of the window's (centred) chroma with the song
-MIN_Z = 5.0  # how far above the other offsets the best one must stand
-# ponytail: thresholds tuned on synthetic audio (right song ~0.83/z 7, wrong song ~0.3/z 3.7); retune on real clips + studio tracks
-OFFSET_TOL = 3  # frames: windows within this offset drift belong to the same segment
+MIN_Z = 5.0  # how far the winning offset's average vote must stand above all other offsets
+MIN_SCORE = 0.5  # a window counts as synced if its similarity at the winning offset reaches this
+MIN_VOTES = 3  # offsets backed by fewer windows are ignored (edge effects)
+OFFSET_TOL = 3  # frames of drift allowed around the winning offset
+# ponytail: tuned on E85 live TikTok clips (z 5.3-6.3, synced windows 0.5-0.7); one offset per song per video, add drift tracking if long clips slip
 
 
 def load_audio(path):
@@ -56,44 +56,59 @@ def song_chroma(path):
     return chroma(load_audio(path))
 
 
-def best_offset(win, song):
-    """(offset in song frames, mean similarity, z-score) of the window over every position in the song."""
-    w = len(win)
-    if len(song) < w:
-        return 0, 0.0, 0.0
-    sims = sum(np.correlate(song[:, c], win[:, c], "valid") for c in range(12)) / w
-    k = int(sims.argmax())
-    return k, float(sims[k]), float((sims[k] - sims.mean()) / (sims.std() + 1e-9))
+def similarities(win, song):
+    """Mean cosine similarity of the window with the song at every song frame."""
+    return sum(np.correlate(song[:, c], win[:, c], "valid") for c in range(12)) / len(win)
 
 
 def match(video, songs):
-    """video: chroma of the video audio; songs: {songPlayId: chroma}. -> segments (contract shape)."""
+    """video: chroma of the video audio; songs: {songPlayId: chroma}. -> segments (contract shape).
+
+    Every window votes for an offset (song frame - video frame) with its similarity at each position; the offset
+    with the highest average vote wins if it stands out (z). Live audio vs studio is too weak per 4 s window,
+    but consistent across windows. Windows that agree with the winning offset become segments."""
     w = int(WINDOW_S * FPS)
-    hits = []  # (window start frame, song id, song frame)
-    starts = list(range(0, len(video) - w + 1, w))
+    starts = list(range(0, len(video) - w + 1, w // 2))
     if starts and starts[-1] + w < len(video):
         starts.append(len(video) - w)  # last window flush with the end, so the tail of short clips isn't lost
-    for a in starts:
-        win = video[a:a + w]
-        if not win.any():
-            continue
-        scored = [(best_offset(win, s), sid) for sid, s in songs.items()]
-        if not scored:
-            break
-        (k, score, z), sid = max(scored, key=lambda x: x[0][2])
-        if score >= MIN_SCORE and z >= MIN_Z:
-            hits.append((a, sid, k))
+    starts = [a for a in starts if video[a:a + w].any()]
+    n_v = len(video)
 
-    segments = []
-    for a, sid, k in hits:
-        last = segments[-1] if segments else None
-        if (last and last["songPlayId"] == sid and a <= last["_end"]
-                and abs((k - a) - (last["_k"] - last["_a"])) <= OFFSET_TOL):
-            last["_end"] = a + w
-        else:
-            segments.append({"songPlayId": sid, "_a": a, "_k": k, "_end": a + w})
-    return [{"songPlayId": s["songPlayId"], "songStartS": round(s["_k"] / FPS, 3), "videoStartS": round(s["_a"] / FPS, 3),
-             "durationS": round((s["_end"] - s["_a"]) / FPS, 3)} for s in segments]
+    found = []  # (z, songPlayId, offset, {window start: similarity at that offset})
+    for sid, song in songs.items():
+        if len(song) < w or not starts:
+            continue
+        per = {a: similarities(video[a:a + w], song) for a in starts}
+        votes, count = np.zeros(len(song) + n_v), np.zeros(len(song) + n_v)
+        for a, sims in per.items():
+            idx = np.arange(len(sims)) - a + n_v
+            votes[idx] += sims
+            count[idx] += 1
+        mean = np.where(count >= min(MIN_VOTES, len(per)), votes / np.maximum(count, 1), np.nan)
+        if np.isnan(mean).all():
+            continue
+        d = int(np.nanargmax(mean))
+        z = (mean[d] - np.nanmean(mean)) / (np.nanstd(mean) + 1e-9)
+        off = d - n_v
+        at = {a: float(sims[max(0, a + off - OFFSET_TOL):a + off + OFFSET_TOL + 1].max())
+              for a, sims in per.items() if 0 <= a + off < len(sims)}
+        if z >= MIN_Z:
+            found.append((z, sid, off, at))
+
+    claimed, segments = set(), []
+    for z, sid, off, at in sorted(found, reverse=True):  # a stretch of video belongs to the best-matching song
+        cur = None
+        for a in sorted(at):
+            if at[a] < MIN_SCORE or a in claimed:
+                continue
+            claimed.add(a)
+            if cur and a <= cur["end"] + w:  # same offset: a short gap (crowd noise drowning the music) stays one segment
+                cur["end"] = a + w
+            else:
+                cur = {"songPlayId": sid, "a": a, "off": off, "end": a + w}
+                segments.append(cur)
+    return [{"songPlayId": s["songPlayId"], "songStartS": round((s["a"] + s["off"]) / FPS, 3), "videoStartS": round(s["a"] / FPS, 3),
+             "durationS": round((s["end"] - s["a"]) / FPS, 3)} for s in sorted(segments, key=lambda s: s["a"])]
 
 
 def sync_segments(path, captured_at):
