@@ -171,9 +171,19 @@ export const saveVisionSettings = (prompt: string) =>
 
 export const getChallenges = (signal?: AbortSignal) =>
   request('/challenges', challengeList as ChallengeList, { session: 'required', signal });
+
+// The single response fixture is for cola. Keep the requested identity in offline previews.
+function previewClaim(challengeId: string, status: 'accepted' | 'checking'): Challenge {
+  const item = challengeList.items.find(value => value.id === challengeId);
+  if (!item) throw new ApiError('Mission unavailable.');
+  return { ...item, claim: { ...challengeMock.claim, status } };
+}
+
 export const acceptChallenge = (challengeId: string) =>
-  request(`/challenges/${id(challengeId)}/accept`, challengeMock as Challenge, { method: 'POST', session: 'required' });
+  request(`/challenges/${id(challengeId)}/accept`, USE_MOCKS ? previewClaim(challengeId, 'accepted') : challengeMock as Challenge,
+    { method: 'POST', session: 'required' });
 export function claimChallenge(challengeId: string, clip?: Blob | { uri: string; name: string; type: string }) {
+  if (USE_MOCKS) return Promise.resolve(previewClaim(challengeId, 'checking'));
   const body = new FormData();
   if (clip) body.append('file', clip as Blob); // TikTok only shares the cover: the posted clip is what gets judged
   return request(`/challenges/${id(challengeId)}/claim`, challengeMock as Challenge, { method: 'POST', session: 'required', body });

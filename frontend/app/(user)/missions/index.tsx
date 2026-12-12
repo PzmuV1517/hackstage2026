@@ -1,89 +1,118 @@
 import { useCallback, useState } from 'react';
-import { Pressable, RefreshControl, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
-import { useFocusEffect } from 'expo-router';
-import Animated, { useReducedMotion } from 'react-native-reanimated';
-import { Flag } from 'lucide-react-native';
-import { DEMO_MODE } from '../../../src/api';
-import { AnimatedTabs } from '../../../src/components/AnimatedTabs';
-import { Button, Label, Pending } from '../../../src/components/UI';
-import { Header, type Panel } from '../../../src/map/MapControls';
+import { Image, RefreshControl, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { router, useFocusEffect } from 'expo-router';
+import { BadgeCheck, CalendarDays, Check, ChevronDown, ChevronRight, Flag, PanelsTopLeft, Tag } from 'lucide-react-native';
+import { USE_MOCKS } from '../../../src/api';
+import { AnimatedTabs, Press } from '../../../src/components/AnimatedTabs';
+import { Label, Pending, Wordmark } from '../../../src/components/UI';
 import { MissionCard } from '../../../src/missions/MissionCards';
-import { MissionDetails, type Selection } from '../../../src/missions/MissionDetails';
 import { MissionProgress } from '../../../src/missions/MissionProgress';
-import { enter, leave, move, styles } from '../../../src/missions/styles';
-import { useMissions } from '../../../src/missions/useMissions';
+import { useObjectives } from '../../../src/missions/MissionProvider';
+import { CreditCounter, CreditsIcon, LinkRow, Notice, TikTokMark } from '../../../src/missions/Shared';
+import { filters } from '../../../src/missions/model';
+import { styles } from '../../../src/missions/styles';
+import { Rise } from '../../../src/player/Media';
 import { color, fonts, ui } from '../../../src/theme';
 
-const filters = [{ label: 'All' }, { label: 'Available' }, { label: 'Completed' }];
-const groups = ['Available', 'Completed', 'Upcoming', 'Ended'] as const;
+const tabs = filters.map(label => ({ label }));
+
+function Hero() {
+  const [open, setOpen] = useState(false);
+  useFocusEffect(useCallback(() => () => setOpen(false), []));
+  return <View style={{ marginHorizontal: -17, paddingHorizontal: 18, paddingTop: 14, paddingBottom: 23, gap: 21 }}>
+    <Image source={require('../../../src/missions/assets/night.jpg')} style={styles.image} />
+    <View style={[StyleSheet.absoluteFill, { backgroundColor: '#07030b25' }]} />
+    <View style={ui.between}>
+      <Wordmark textOnly compact />
+      <Press accessibilityLabel="Choose festival" accessibilityState={{ expanded: open }}
+        style={[ui.row, { backgroundColor: '#130e19e8', borderRadius: 20, minHeight: 35, paddingHorizontal: 11,
+          gap: 5, borderColor: color.rim, borderWidth: 1 }]} onPress={() => setOpen(!open)}>
+        <CalendarDays size={14} color={color.text} />
+        <Label style={styles.tag}>Beach, Please! 2026</Label>
+        <ChevronDown size={14} color={color.text} />
+      </Press>
+    </View>
+    <View style={{ gap: 4 }}>
+      <Label accessibilityRole="header" style={[ui.title, { fontSize: 39, letterSpacing: -1.6 }]}>Missions</Label>
+      <Label style={{ fontSize: 14, lineHeight: 19, textShadowColor: '#000', textShadowRadius: 4 }}>Capture the festival. Earn credits.{'\n'}Share your moments on TikTok.</Label>
+    </View>
+    {open && <View style={[styles.panel, { position: 'absolute', top: 54, right: 18, gap: 3, paddingVertical: 6, zIndex: 2 }]}>
+      <Press onPress={() => setOpen(false)} style={[ui.between, { minHeight: 49 }]}>
+        <View><Label style={styles.tag}>Beach, Please! 2026</Label><Label style={styles.small}>8 – 12 Jul · Costinești</Label></View>
+        <Check size={16} color={color.accent} />
+      </Press>
+      <Press style={[ui.row, ui.line, { height: 43 }]} onPress={() => { setOpen(false); router.push('/organizer'); }}>
+        <PanelsTopLeft size={16} color={color.text} /><Label style={styles.small}>Organizer dashboard</Label>
+      </Press>
+    </View>}
+  </View>;
+}
+
+function Summary() {
+  const { list, signedOut } = useObjectives();
+  const linked = list?.tiktok.connected;
+  const narrow = useWindowDimensions().width < 375;
+  const tile = [styles.surface, ui.row, { height: 70, paddingHorizontal: narrow ? 9 : 10, gap: narrow ? 6 : 7 }];
+  return <View style={[ui.row, { marginTop: -23 }]}>
+    <Press accessibilityLabel="Credits Wallet" accessibilityHint={list && list.points + ' credits'}
+      style={[...tile, { flex: 1.2 }]} onPress={() => router.push('/missions/wallet')}>
+      <CreditsIcon size={narrow ? 25 : 33} />
+      <View style={{ flex: 1 }}>
+        {list ? <CreditCounter value={list.points} /> : <Label style={styles.section}>{signedOut ? 'Sign in' : '—'}</Label>}
+        <Label style={styles.small}>{USE_MOCKS ? 'Demo credits' : 'Credits'}</Label>
+      </View>
+      {!narrow && <ChevronRight color={color.secondary} size={15} />}
+    </Press>
+    <Press accessibilityLabel="TikTok account" onPress={() => router.push('/missions/tiktok')} style={[...tile, { flex: 1 }]}>
+      <View style={[styles.circle, { backgroundColor: '#050505', width: narrow ? 29 : 36 }]}><TikTokMark size={narrow ? 19 : 23} /></View>
+      <View style={{ flexShrink: 1, gap: 2 }}>
+        <Label style={{ fontFamily: fonts.medium, fontSize: 14 }}>TikTok</Label>
+        <Label numberOfLines={1} adjustsFontSizeToFit style={[styles.tag, { color: linked ? color.accent : color.vip }]}>
+          {signedOut ? 'Sign in' : !list ? '—' : linked ? USE_MOCKS ? 'Demo linked' : 'Connected' : 'Connect'}
+        </Label>
+      </View>
+      {!narrow && (linked ? <BadgeCheck fill={color.accent} color={color.bg} size={16} /> : <ChevronRight size={15} color={color.text} />)}
+    </Press>
+  </View>;
+}
 
 export default function Missions() {
-  const { width } = useWindowDimensions();
-  const reduced = useReducedMotion();
-  const compact = width < 410;
-  const [panel, open] = useState<Panel>();
+  const { items, list, local, error, reload, signedOut } = useObjectives();
   const [filter, select] = useState(0);
-  const [selection, setSelection] = useState<Selection>();
-  const close = useCallback(() => setSelection(undefined), []);
-  const { items, error, refreshing, reload } = useMissions();
-  const detail = items?.find(item => item.mission.id === selection?.id);
-  const completed = items?.filter(item => item.mission.completed).length ?? 0;
-  const visible = items?.filter(item => !filter || item.status === filters[filter].label);
-  useFocusEffect(useCallback(() => () => { close(); open(undefined); }, [close]));
-
-  return <View style={ui.fill}>
-    <View style={ui.fill} aria-hidden={!!detail}>
-      <Header panel={panel} open={open} narrow={width < 380} />
-      <ScrollView showsVerticalScrollIndicator={false} scrollEnabled={!detail && !panel}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={reload} tintColor={color.accent} />}
-        contentContainerStyle={{ width: '100%', maxWidth: 650, alignSelf: 'center', flexGrow: 1, paddingHorizontal: 13,
-          paddingTop: compact ? 10 : 14, paddingBottom: 24, gap: compact ? 12 : 17 }}>
-        <Animated.View entering={reduced ? undefined : enter()} style={{ paddingHorizontal: 9 }}>
-          <View style={[ui.row, { flexWrap: 'wrap', columnGap: 16 }]}>
-            <Label accessibilityRole="header" style={[ui.title, { fontSize: compact ? 34 : 38, letterSpacing: -0.8, lineHeight: compact ? 40 : 44 }]}>Missions</Label>
-            {DEMO_MODE && <View style={{ borderColor: '#bd6afa', borderWidth: 1, borderRadius: 16,
-              backgroundColor: '#21152b', paddingHorizontal: 10, paddingVertical: 4 }}>
-              <Label style={{ color: '#cf80ff', fontSize: compact ? 12 : 13, fontFamily: fonts.medium, letterSpacing: -0.3 }}>Demo missions</Label>
-            </View>}
-          </View>
-          <Label style={[styles.body, { fontSize: compact ? 14 : 15.5, lineHeight: 20, letterSpacing: 0 }]}>Explore the festival. Capture the moment.</Label>
-        </Animated.View>
-        {!items ? <Pending error={error} retry={reload} /> : <>
-          {!!error && <Button onPress={reload}><Label accessibilityRole="alert" style={styles.body}>{error} · Retry</Label></Button>}
-          {!!items.length && <Animated.View entering={reduced ? undefined : enter(45)}>
-            <MissionProgress completed={completed} total={items.length} />
-          </Animated.View>}
-          <Animated.View entering={reduced ? undefined : enter(85)}>
-            <AnimatedTabs mode="missions" tabs={filters} index={filter} select={select} />
-          </Animated.View>
-          {groups.map((status, index) => {
-            const rows = visible?.filter(item => item.status === status);
-            if (!rows?.length) return null;
-            return <Animated.View key={status} layout={reduced ? undefined : move}
-              entering={reduced ? undefined : enter(110 + index * 35)} exiting={reduced ? undefined : leave} style={{ gap: 10 }}>
-              <Label style={styles.section} accessibilityRole="header">
-                {status === 'Available' ? rows.length === 1 ? 'Available mission' : 'Available missions' : status}
-              </Label>
-              {rows.map(item => <Animated.View key={item.mission.id} layout={reduced ? undefined : move}
-                entering={reduced ? undefined : enter(60)} exiting={reduced ? undefined : leave}>
-                <MissionCard item={item} open={(id, y, height) => setSelection({ id, y, height })} />
-              </Animated.View>)}
-            </Animated.View>;
-          })}
-          {!visible?.length && <Animated.View entering={reduced ? undefined : enter(100)} style={[styles.surface, ui.center, { padding: 26, gap: 10 }]}>
-            <Flag size={24} color={color.purple} />
-            <Label style={{ fontFamily: fonts.heading, textAlign: 'center' }}>
-              {filter === 2 ? 'No completed missions yet' : filter === 1 || DEMO_MODE ? 'No missions available in this window' : 'No missions for this festival yet'}
-            </Label>
-            <Button onPress={filter ? () => select(0) : reload}>
-              <Label style={{ color: color.accent }}>{filter ? 'See all missions' : 'Refresh'}</Label>
-            </Button>
-          </Animated.View>}
-        </>}
-      </ScrollView>
-      {panel && <Pressable style={[StyleSheet.absoluteFill, { top: 46, backgroundColor: '#0007' }]}
-        accessibilityLabel="Dismiss festival selector" onPress={() => open(undefined)} />}
+  const [sponsored, toggle] = useState(false);
+  const rows = items.filter(item => (!filter || item.group === filters[filter]) &&
+    (!sponsored || (item.kind === 'tiktok' && item.challenge.brand)))
+    .sort((a, b) => filters.indexOf(a.group) - filters.indexOf(b.group));
+  const featured = !filter && rows.find(row => row.status === 'Available');
+  const visible = featured ? [featured, ...rows.filter(row => row !== featured)] : rows;
+  const complete = items.filter(item => item.group === 'Completed').length;
+  const narrow = useWindowDimensions().width < 426;
+  const loading = (!local.items && !local.error) || (!signedOut && !error && !list);
+  return <ScrollView style={ui.fill} contentContainerStyle={[styles.page, { gap: 14 }]} showsVerticalScrollIndicator={false}
+    refreshControl={<RefreshControl refreshing={local.refreshing} onRefresh={reload} tintColor={color.accent} />}>
+    <Hero />
+    <Summary />
+    {signedOut && <LinkRow label="Sign in for TikTok missions" onPress={() => router.push('/missions/tiktok')} />}
+    {!!local.error && <Notice retry={reload}>{local.error}</Notice>}
+    {!!error && <Notice retry={reload}>{error}</Notice>}
+    <View style={[ui.row, { gap: 12 }]}>
+      <View style={{ flex: 1 }}><MissionProgress completed={complete} total={items.length} /></View>
+      {!!list?.items.some(c => c.brand) && <Press accessibilityLabel="Sponsored" accessibilityState={{ selected: sponsored }}
+        style={[ui.row, styles.badge, { gap: 5, borderWidth: 1, borderColor: sponsored ? '#da86ff' : '#403d47',
+          backgroundColor: sponsored ? '#48285b' : '#18171b', minHeight: 30 }]} onPress={() => toggle(!sponsored)}>
+        <Tag color={color.vip} size={13} /><Label style={styles.tag}>Sponsored</Label>
+      </Press>}
     </View>
-    {detail && selection && <MissionDetails item={detail} origin={selection} close={close} />}
-  </View>;
+    <AnimatedTabs mode={narrow ? 'filters' : 'missions'} tabs={tabs} index={filter} select={select} />
+    {loading && !items.length ? <Pending retry={reload} /> : <Rise key={filter + '-' + sponsored}>
+      {visible.map(item => <MissionCard key={item.key} item={item} featured={item === featured} />)}
+      {!visible.length && <View style={[styles.panel, ui.center, { marginTop: 14, paddingVertical: 32 }]}>
+        <Flag color={color.vip} size={25} />
+        <Label style={styles.section}>{sponsored ? 'No matching sponsors' :
+          ['No missions yet', 'No missions in progress', 'Nothing in review', 'No completed missions yet'][filter]}</Label>
+        <LinkRow label={filter || sponsored ? 'Discover missions' : 'Refresh'}
+          onPress={() => { if (!filter && !sponsored) reload(); select(0); toggle(false); }} />
+      </View>}
+    </Rise>}
+  </ScrollView>;
 }

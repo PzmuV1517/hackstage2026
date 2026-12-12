@@ -1,21 +1,19 @@
 import { StyleSheet } from 'react-native';
-import { FadeInDown, FadeOut, LinearTransition } from 'react-native-reanimated';
-import { color, fonts } from '../theme';
+import { color, fonts, ui } from '../theme';
 
-export const enter = (delay = 0) => FadeInDown.duration(230).delay(delay);
-export const leave = FadeOut.duration(140);
-export const move = LinearTransition.duration(225);
 export const styles = StyleSheet.create({
+  page: { width: '100%', maxWidth: 620, alignSelf: 'center', flexGrow: 1, paddingHorizontal: 17, paddingBottom: 36, gap: 17 },
   surface: {
-    backgroundColor: '#16161d', borderRadius: 16, overflow: 'hidden',
-    borderColor: '#36363f', borderWidth: 1, boxShadow: 'inset 0px -14px 28px #08080d42',
+    backgroundColor: '#171619', borderRadius: 19, overflow: 'hidden', borderColor: '#363438', borderWidth: 1,
+    boxShadow: 'inset 0px -14px 28px #08080d42',
   },
-  divider: { width: 1, alignSelf: 'stretch', marginVertical: 4, backgroundColor: '#565660' },
-  section: { fontFamily: fonts.heading, fontSize: 22, lineHeight: 26, letterSpacing: -0.2, marginLeft: 2 },
-  title: { fontFamily: fonts.heading, fontSize: 22, lineHeight: 23, letterSpacing: -0.1 },
-  body: { color: '#c4c4d5', fontSize: 13, lineHeight: 18, letterSpacing: -0.2 },
-  badge: { borderRadius: 20, paddingHorizontal: 10, paddingVertical: 4, alignSelf: 'flex-start' },
-  badgeText: { fontFamily: fonts.medium, fontSize: 10, color: color.text },
-  action: { fontFamily: fonts.heading, fontSize: 16, letterSpacing: -0.3 },
-  image: { width: '100%', aspectRatio: 2.52, backgroundColor: '#141423' },
+  panel: { ...ui.panel, backgroundColor: '#171619', borderColor: '#343236', padding: 16, gap: 12 },
+  section: { fontFamily: fonts.heading, fontSize: 20, lineHeight: 24, letterSpacing: -0.65 },
+  title: { fontFamily: fonts.heading, fontSize: 26, lineHeight: 28, letterSpacing: -0.85 },
+  body: { color: '#ccc8d2', fontSize: 14, lineHeight: 20, letterSpacing: -0.2 },
+  small: { color: '#bfbac6', fontSize: 12, lineHeight: 17 },
+  tag: { fontFamily: fonts.medium, fontSize: 11, letterSpacing: -0.1 },
+  badge: { borderRadius: 20, paddingHorizontal: 10, paddingVertical: 5, alignSelf: 'flex-start' },
+  circle: { ...ui.center, width: 36, height: 36, borderRadius: 18, backgroundColor: '#28242c' },
+  image: { ...StyleSheet.absoluteFill, width: '100%', height: '100%' },
 });

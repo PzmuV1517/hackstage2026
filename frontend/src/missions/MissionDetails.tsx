@@ -1,114 +1,152 @@
-import { useCallback, useEffect, useRef } from 'react';
-import { BackHandler, Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
-import { scheduleOnRN } from 'react-native-worklets';
+import { useEffect, useState } from 'react';
+import { Platform, View } from 'react-native';
+import * as Clipboard from 'expo-clipboard';
+import * as Linking from 'expo-linking';
 import { router } from 'expo-router';
-import { CalendarClock, CheckCircle2, Upload, X } from 'lucide-react-native';
-import { USE_MOCKS } from '../api';
-import { Press, spring } from '../components/AnimatedTabs';
+import { CalendarClock, Check, CheckCircle2, Copy, ExternalLink, Navigation, Send, Upload } from 'lucide-react-native';
+import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withSpring } from 'react-native-reanimated';
+import { DEMO_MODE } from '../api';
+import { Press, spring, tick } from '../components/AnimatedTabs';
 import { Label } from '../components/UI';
+import { Pill, Rise } from '../player/Media';
 import { color, fonts, ui } from '../theme';
 import { clock, date, zone } from '../utils/time';
-import { Destination, MissionCover, MissionDirectionsButton } from './MissionCards';
+import { Accept, Metadata, MissionCover } from './MissionCards';
+import { useObjective, useObjectives } from './MissionProvider';
+import { canSubmit, message, paramsFor, type Objective } from './model';
+import { DemoNote, LinkRow, Missing, Notice, Page } from './Shared';
 import { styles } from './styles';
-import type { MissionItem } from './useMissions';
 
-export type Selection = { id: string; y: number; height: number };
+export async function openPost(url: string) {
+  if (Platform.OS === 'web') window.open(url, '_blank', 'noopener,noreferrer');
+  else await Linking.openURL(url);
+}
 
-export function MissionDetails({ item, origin, close }: {
-  item: MissionItem; origin: Selection; close: () => void;
-}) {
-  const { mission, status } = item;
-  const { startsAt, endsAt } = mission;
-  const panel = useRef<React.ComponentRef<typeof View>>(null);
-  const progress = useSharedValue(0);
-  const drag = useSharedValue(0);
-  const offset = useSharedValue(0);
-  const scale = useSharedValue(1);
-  const measured = useRef(false);
-
-  const backdrop = useAnimatedStyle(() => ({ opacity: progress.value * 0.82 }));
-  const expansion = useAnimatedStyle(() => ({
-    transform: [{ translateY: offset.value * (1 - progress.value) + drag.value },
-      { scale: 1 - (1 - scale.value) * (1 - progress.value) }],
-    opacity: Math.min(1, progress.value * 3),
-  }));
-  function expand() {
-    if (measured.current) return;
-    panel.current?.measureInWindow((_, y, __, height) => {
-      if (height <= 0) return;
-      measured.current = true;
-      offset.value = origin.y + origin.height / 2 - y - height / 2;
-      scale.value = Math.max(0.55, Math.min(0.96, origin.height / height));
-      progress.value = withSpring(1, spring);
-    });
+function Hashtags({ tags }: { tags: string[] }) {
+  const [copied, setCopied] = useState(false);
+  const [error, setError] = useState(false);
+  const text = tags.join(' ');
+  async function copy() {
+    try {
+      if (!await Clipboard.setStringAsync(text)) throw new Error();
+      setCopied(true);
+      setError(false);
+      tick();
+    } catch { setError(true); setCopied(false); }
   }
-  const dismiss = useCallback(() => {
-    progress.value = withTiming(0, { duration: 185 }, finished => {
-      if (finished) scheduleOnRN(close);
-    });
-  }, [close, progress]);
   useEffect(() => {
-    const listener = BackHandler.addEventListener('hardwareBackPress', () => { dismiss(); return true; });
-    const escape = (e: KeyboardEvent) => { if (e.key === 'Escape') dismiss(); };
-    if (typeof document !== 'undefined') document.addEventListener('keydown', escape);
-    return () => {
-      listener.remove();
-      if (typeof document !== 'undefined') document.removeEventListener('keydown', escape);
-    };
-  }, [dismiss]);
-  const swipe = Gesture.Pan().activeOffsetY(8)
-    .onUpdate(e => { drag.value = Math.max(0, e.translationY); })
-    .onEnd(e => {
-      if (drag.value > 75 || e.velocityY > 850) scheduleOnRN(dismiss);
-      drag.value = withSpring(0, spring);
-    });
-
-  return <View style={[StyleSheet.absoluteFill, ui.center, { padding: 12, zIndex: 9 }]}
-    accessibilityViewIsModal onAccessibilityEscape={dismiss}>
-    <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: '#040407' }, backdrop]}>
-      <Pressable style={ui.fill} onPress={dismiss} accessible={false} />
-    </Animated.View>
-    <Animated.View ref={panel} onLayout={expand} style={[styles.surface, { width: '100%', maxWidth: 520, maxHeight: '100%' }, expansion]}>
-      <ScrollView bounces={false} showsVerticalScrollIndicator={false}>
-        <GestureDetector gesture={swipe}>
-          <View collapsable={false}><MissionCover item={item} expanded /></View>
-        </GestureDetector>
-        <View style={{ padding: 16, gap: 12 }}>
-          <Label accessibilityRole="header" style={[styles.title, { fontSize: 24, lineHeight: 27 }]}>{mission.title.replaceAll('-', '‑')}</Label>
-          <Destination item={item} />
-          <Label style={[styles.body, { fontSize: 14, lineHeight: 20 }]}>{item.description}</Label>
-          <View style={{ borderTopWidth: 1, borderColor: color.rim, paddingTop: 12, gap: 6 }}>
-            <View style={ui.row}>
-              <CalendarClock color={color.vip} size={17} />
-              <Label style={{ fontFamily: fonts.medium, fontSize: 14 }}>{USE_MOCKS ? 'Demo recording window' : 'Recording window'}</Label>
-            </View>
-            <Label style={styles.body}>{date(startsAt)} {startsAt.slice(0, 4)} · {clock(startsAt)} – {startsAt.slice(0, 10) !== endsAt.slice(0, 10) && date(endsAt) + ' '}{clock(endsAt)} · {zone(startsAt)}</Label>
-          </View>
-          <View style={{ gap: 5 }}>
-            <Label style={{ fontFamily: fonts.medium, fontSize: 14 }}>Mission requirements</Label>
-            <Label style={styles.body}>Upload an original video recorded in the mission area during this window. Keep its location and capture time intact for validation.</Label>
-          </View>
-          {mission.completed && <View style={ui.row}>
-            <CheckCircle2 size={19} color={color.accent} />
-            <Label style={{ color: color.accent, fontFamily: fonts.medium }}>Mission completed</Label>
-          </View>}
-          {status === 'Available' && <>
-            <MissionDirectionsButton item={item} close={close} />
-            <Press style={[ui.control, ui.row, { borderWidth: 1, borderColor: '#52525e', backgroundColor: '#25252e' }]}
-              onPress={() => { close(); router.navigate({ pathname: '/upload', params: { missionId: mission.id } }); }}>
-              <Upload size={17} color={color.text} />
-              <Label style={styles.action}>Upload video</Label>
-            </Press>
-            {USE_MOCKS && <Label style={[styles.body, { textAlign: 'center', fontSize: 12 }]}>Demo uploads are previews only. Progress stays unchanged.</Label>}
-          </>}
-        </View>
-      </ScrollView>
-      <Press accessibilityLabel="Close mission details" onPress={dismiss}
-        style={[ui.control, { backgroundColor: '#101017ed', borderWidth: 1, borderColor: color.rim, position: 'absolute', top: 9, right: 9 }]}>
-        <X size={21} color={color.text} />
+    if (!copied) return;
+    const timeout = setTimeout(() => setCopied(false), 2200);
+    return () => clearTimeout(timeout);
+  }, [copied]);
+  if (!text) return null;
+  return <View style={{ gap: 7 }}>
+    <View style={[styles.surface, ui.row, { paddingLeft: 14, paddingRight: 7, minHeight: 55, borderRadius: 14 }]}>
+      <Label selectable style={{ flex: 1, fontFamily: fonts.medium, fontSize: 14, color: color.vip }}>{text}</Label>
+      <Press accessibilityLabel="Copy hashtags" onPress={copy} style={[ui.control, ui.row, { paddingHorizontal: 8, gap: 5 }]}>
+        {copied ? <Check size={17} color={color.accent} /> : <Copy size={17} color={color.text} />}
+        <Label accessibilityLiveRegion="polite" style={[styles.tag, copied && { color: color.accent }]}>{copied ? 'Copied' : 'Copy'}</Label>
       </Press>
-    </Animated.View>
+    </View>
+    {error && <Notice>Couldn’t copy. Select the hashtags and copy them manually.</Notice>}
   </View>;
+}
+
+export function Requirements({ item, short = false }: { item: Objective; short?: boolean }) {
+  const site = item.kind === 'location' ? item.site : undefined;
+  const tags = item.kind === 'tiktok' ? item.challenge.hashtags : [];
+  const window = site?.mission;
+  const instructions = site ? [item.description, 'Use the original video with its recording time and location intact.'] :
+    [item.description, short ? 'Choose the same video you posted on TikTok.' :
+      'Post on TikTok from your linked account' + (tags.length ? ' with all the hashtags below.' : '.'),
+    ...(short ? [] : ['Return here and submit the original video for verification.'])];
+  return <View style={{ gap: 11 }}>
+    <Label style={styles.section}>{short ? 'Mission requirements' : 'What to do'}</Label>
+    {instructions.map((text, i) => <View key={i} style={[ui.row, { alignItems: 'flex-start', gap: 11 }]}>
+      <View style={[ui.center, { width: 23, height: 23, borderRadius: 12, backgroundColor: '#cb7cff' }]}>
+        <Label style={{ color: color.bg, fontFamily: fonts.heading, fontSize: 13 }}>{i + 1}</Label>
+      </View>
+      <Label style={[styles.body, { color: color.silver, flex: 1, paddingTop: 1 }]}>{text}</Label>
+    </View>)}
+    {window && <View style={[ui.row, { paddingTop: 7, gap: 12 }]}>
+      <CalendarClock color={color.vip} size={22} />
+      <View style={{ flex: 1, gap: 2 }}>
+        <Label style={{ fontFamily: fonts.medium, fontSize: 13 }}>{DEMO_MODE ? 'Demo recording window' : 'Recording window'}</Label>
+        <Label style={styles.small}>{date(window.startsAt)} {window.startsAt.slice(0, 4)} · {clock(window.startsAt)} – {window.startsAt.slice(0, 10) !== window.endsAt.slice(0, 10) && date(window.endsAt) + ' '}{clock(window.endsAt)} · {zone(window.startsAt)}</Label>
+      </View>
+    </View>}
+    {short ? !!tags.length && <Label selectable style={[styles.body, { color: color.vip }]}>{tags.join(' ')}</Label> :
+      <Hashtags tags={tags} />}
+  </View>;
+}
+
+function Actions({ item }: { item: Objective }) {
+  const { list } = useObjectives();
+  const [error, setError] = useState('');
+  const params = paramsFor(item);
+  const submit = () => router.push({ pathname: '/missions/submit', params });
+  if (item.kind === 'location') {
+    const { status, estimate, mission } = item.site;
+    if (mission.completed) return <View style={ui.row}><CheckCircle2 size={20} color={color.accent} />
+      <Label style={{ color: color.accent }}>Mission completed</Label></View>;
+    if (status !== 'Available') return <Label style={styles.body}>
+      {status === 'Ended' ? 'This recording window has ended.' : 'The recording window hasn’t opened yet.'}
+    </Label>;
+    return <View style={{ gap: 11 }}>
+      {estimate && <Pill label="Get directions" icon={Navigation} onPress={() => {
+        tick();
+        router.navigate({ pathname: '/map', params: { missionId: mission.id, demoLocation: '1' } });
+      }} />}
+      <Pill secondary={!!estimate} label="Submit video" icon={Upload} onPress={submit} />
+      {estimate && <Label style={[styles.small, { textAlign: 'center' }]}>Demo Location uses simulated GPS and estimated distances.</Label>}
+      <DemoNote>Uploads stay on this device and don’t change your progress.</DemoNote>
+    </View>;
+  }
+  const { claim, id } = item.challenge;
+  const verify = () => router.push({ pathname: '/missions/verification', params });
+  const connect = () => router.push({ pathname: '/missions/tiktok', params: { challengeId: id } });
+  if (!claim) return <>
+    <Accept item={item} />
+    <DemoNote>Accepting previews the flow. No real rewards are issued.</DemoNote>
+  </>;
+  if (!canSubmit(claim)) return <Pill label={item.action} onPress={verify} />;
+  return <View style={{ gap: 11 }}>
+    {claim.status !== 'accepted' && <Notice>{claim.reason || item.status}</Notice>}
+    {!!error && <Notice>{error}</Notice>}
+    {!list?.tiktok.connected ? <Pill label="Connect TikTok" onPress={connect} /> : <>
+      <Pill label="Open TikTok" secondary icon={ExternalLink} onPress={() =>
+        openPost('https://www.tiktok.com/upload').catch(e => setError(message(e)))} />
+      <Pill icon={Send} label={claim.status === 'accepted' ? 'I posted it' : 'Retry verification'} onPress={submit} />
+      <DemoNote>TikTok opens separately. No post is needed to preview submission.</DemoNote>
+    </>}
+    {claim.status !== 'accepted' && <LinkRow label="View verification" onPress={verify} />}
+  </View>;
+}
+
+function Expanded({ item }: { item: Objective }) {
+  const reduced = useReducedMotion();
+  const scale = useSharedValue(reduced ? 1 : 0.9);
+  useEffect(() => { scale.value = withSpring(1, spring); }, []);
+  const motion = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
+  return <>
+    <Animated.View style={[{ marginHorizontal: -17 }, motion]}><MissionCover item={item} expanded /></Animated.View>
+    <Rise>
+      <View style={{ gap: 10 }}>
+        <Label style={styles.title} accessibilityRole="header">{item.title.replaceAll('-', '‑')}</Label>
+        <Metadata item={item} />
+      </View>
+      <View style={[ui.line, { paddingTop: 15 }]}><Requirements item={item} /></View>
+      <Actions item={item} />
+    </Rise>
+  </>;
+}
+
+export default function MissionDetails() {
+  const { item, missing, fromMap, error, refresh } = useObjective();
+  return <Page title="Mission details" fromMap={fromMap}>
+    {!item ? <Missing error={missing} accountRequired /> : <>
+      {item.kind === 'tiktok' && !!error && <Notice retry={refresh}>{error}</Notice>}
+      <Expanded key={item.key} item={item} />
+    </>}
+  </Page>;
 }
