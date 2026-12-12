@@ -9,6 +9,7 @@ import { Button, Label } from '../../../src/components/UI';
 import { useAccount } from '../../../src/player/account';
 import { media, Pill, Progress, Rise } from '../../../src/player/Media';
 import { ProfileForm } from '../../../src/player/ProfileForm';
+import { pickVideo } from '../../../src/player/pickVideo';
 import { Screen } from '../../../src/player/Screen';
 import { color, fonts, radius, space, ui } from '../../../src/theme';
 
@@ -67,13 +68,16 @@ function Card({ item, tiktok, update }: { item: Challenge; tiktok: boolean; upda
       </View> : <View style={{ gap: space.md }}>
         <Label style={ui.small}>1. Post it on TikTok with all of these hashtags in the caption:</Label>
         <Hashtags tags={item.hashtags} />
-        <Label style={ui.small}>2. Come back and tap “I posted it”. We find your post and check it.</Label>
+        <Label style={ui.small}>2. Come back, tap “I posted it” and pick the same video. We find your post and check the clip.</Label>
         {(claim.status === 'not_found' || claim.status === 'failed') && claim.reason &&
           <View style={ui.row}><CircleAlert size={16} color={color.food} />
             <Label style={[ui.small, { flex: 1, color: color.food }]}>{claim.status === 'failed' ? 'Not accepted: ' : ''}{claim.reason}</Label></View>}
         <View style={[ui.row, { flexWrap: 'wrap' }]}>
           <Pill secondary label="Open TikTok" icon={Music2} onPress={() => open('https://www.tiktok.com/upload')} />
-          <Pill label="I posted it" icon={Send} disabled={busy || !tiktok} onPress={() => run(() => claimChallenge(item.id))} />
+          <Pill label="I posted it" icon={Send} disabled={busy || !tiktok} onPress={async () => {
+            const clip = await pickVideo().catch(() => null);
+            if (clip) run(() => claimChallenge(item.id, clip.file));
+          }} />
         </View>
         {!tiktok && <Label style={ui.small}>Connect your TikTok above first.</Label>}
       </View>}

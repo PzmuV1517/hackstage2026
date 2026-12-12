@@ -359,7 +359,7 @@ def accept_challenge(id: str, user=Depends(auth.current_user)):
 
 
 @app.post("/api/challenges/{id}/claim", status_code=202)
-def claim_challenge(id: str, bg: BackgroundTasks, user=Depends(auth.current_user)):
+def claim_challenge(id: str, bg: BackgroundTasks, file: UploadFile | None = None, user=Depends(auth.current_user)):
     c, claim = own_claim(user, id)
     if not claim:
         raise HTTPException(409, "Accept the challenge first, then post it on TikTok.")
@@ -367,8 +367,15 @@ def claim_challenge(id: str, bg: BackgroundTasks, user=Depends(auth.current_user
         return challenge_out(c, claim)
     if not one("SELECT tiktok_account_id FROM users WHERE id = %s", user["id"])["tiktok_account_id"]:
         raise HTTPException(409, "Connect your TikTok account first.")
+    clip = None
+    if file:  # the video they posted: TikTok only gives us the cover, so this is what the VLM judges
+        if not (file.content_type or "").startswith("video/"):
+            raise HTTPException(415, "Add the video you posted.")
+        with tempfile.NamedTemporaryFile(suffix=os.path.splitext(file.filename or "")[1] or ".mp4", delete=False) as tmp:
+            shutil.copyfileobj(file.file, tmp)
+        clip = tmp.name
     claim = one("UPDATE claims SET status = 'checking', reason = NULL WHERE id = %s RETURNING *", claim["id"])
-    bg.add_task(tiktok.verify, claim["id"])
+    bg.add_task(tiktok.verify, claim["id"], clip)
     return challenge_out(c, claim)
 
 

@@ -8,6 +8,7 @@ import logging
 import os
 import subprocess
 import tempfile
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -90,12 +91,37 @@ def media_file(post, tmp):
     return clip
 
 
-def verify(claim_id):
-    """Background task after "I posted it": find the TikTok post, judge it, pay the points."""
+COVER_MATCH = 12  # max differing bits (of 64) between the TikTok cover and the closest frame of the uploaded clip
+
+
+def dhash(path, crop_portrait=False, fps=None):
+    """64-bit difference hashes (one per frame) of a video or image; crop_portrait mimics TikTok's 3:4 cover crop."""
+    vf = ("crop='min(iw,ih*3/4)':'min(ih,iw*4/3)'," if crop_portrait else "") + (f"fps={fps}," if fps else "") + "scale=9:8,format=gray"
+    raw = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(path), "-vf", vf, "-frames:v", "120", "-f", "rawvideo", "-"],
+                         capture_output=True).stdout
+    frames = [raw[i:i + 72] for i in range(0, len(raw) - 71, 72)]
+    return [sum(1 << k for k, (a, b) in enumerate((r[y * 9 + x], r[y * 9 + x + 1]) for y in range(8) for x in range(8)) if a > b)
+            for r in frames]
+
+
+def cover_matches(cover, clip):
+    """True if the TikTok cover image looks like one of the clip's frames, so the clip is the posted video."""
+    c, frames = dhash(cover), dhash(clip, crop_portrait=True, fps=2)
+    return bool(c and frames) and min(bin(c[0] ^ f).count("1") for f in frames) <= COVER_MATCH
+
+
+def verify(claim_id, clip=None):
+    """Background task after "I posted it": find the TikTok post, judge it, pay the points.
+    clip: the video the user says they posted (TikTok never hands out the file, only the cover). It is judged
+    instead of the cover once the cover matches one of its frames."""
     c = one("""SELECT c.*, u.tiktok_account_id FROM claims c JOIN users u ON u.id = c.user_id WHERE c.id = %s""", claim_id)
     challenge = CHALLENGES[c["challenge_id"]]
     try:
-        posts = zernio("POST", "/posts/sync-external", {"accountId": c["tiktok_account_id"]}).get("posts") or []
+        sync = zernio("POST", "/posts/sync-external", {"accountId": c["tiktok_account_id"]})
+        if (sync.get("synced") or {}).get("skipped"):  # Zernio skips a live fetch within ~15 s of the last one, and returns nothing
+            time.sleep(16)
+            sync = zernio("POST", "/posts/sync-external", {"accountId": c["tiktok_account_id"]})
+        posts = sync.get("posts") or []
         taken = {r["tiktok_post_id"] for r in q("SELECT tiktok_post_id FROM claims WHERE tiktok_post_id IS NOT NULL AND id <> %s", claim_id)}
         post = next((p for p in posts if p.get("platformPostId") not in taken and matches(p, challenge, c["accepted_at"])), None)
         if not post:
@@ -104,12 +130,22 @@ def verify(claim_id):
         q("UPDATE claims SET tiktok_post_id = %s, post_url = %s WHERE id = %s", post["platformPostId"], post.get("platformPostUrl"), claim_id)
         with tempfile.TemporaryDirectory() as tmp:
             path = media_file(post, tmp)
+            if clip and post.get("thumbnailUrl"):
+                cover = Path(tmp) / "cover-check.jpg"
+                urllib.request.urlretrieve(post["thumbnailUrl"], cover)
+                if not cover_matches(cover, clip):
+                    return q("UPDATE claims SET status = 'failed', reason = %s, points = 0 WHERE id = %s",
+                             "The clip you added doesn't match your TikTok post. Add the same video you posted.", claim_id)
+                path = clip
             passed, reason = judge(path, challenge) if path else (False, "The post has no video or cover we can check.")
         q("UPDATE claims SET status = %s, reason = %s, points = %s WHERE id = %s",
           "passed" if passed else "failed", reason, challenge["points"] if passed else 0, claim_id)
     except Exception as e:
         log.exception("verify %s failed", claim_id)
         q("UPDATE claims SET status = 'not_found', reason = %s WHERE id = %s", f"Couldn't check TikTok right now ({e}). Try again.", claim_id)
+    finally:
+        if clip:
+            Path(clip).unlink(missing_ok=True)
 
 
 def refresh_views(user_id):
@@ -136,4 +172,12 @@ if __name__ == "__main__":  # self-check: python3 -m app.tiktok (from backend/, 
     assert not matches({"content": "#BeachPlease only", "publishedAt": "2026-12-12T10:05:00Z"}, ch, since), "every hashtag needed"
     assert not matches({"content": "#BeachPlease #CocaColaSpot", "publishedAt": "2026-12-12T09:55:00Z"}, ch, since), "posted before accepting"
     assert min(VIEW_CAP, 25_400 // VIEW_STEP * VIEW_POINTS) == 200 and 3_999 // VIEW_STEP * VIEW_POINTS == 30
+    # a TikTok-style cover (center 3:4 crop, 300x400, jpeg q70) matches its own clip, not another one
+    with tempfile.TemporaryDirectory() as tmp:
+        for name, src in (("a", "testsrc2=duration=4:size=720x1280:rate=10"), ("b", "mandelbrot=size=720x1280:rate=10")):
+            subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", src, "-t", "4", "-pix_fmt", "yuv420p", f"{tmp}/{name}.mp4"], check=True)
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-ss", "1.5", "-i", f"{tmp}/a.mp4", "-frames:v", "1",
+                        "-vf", "crop=720:960,scale=300:400", "-q:v", "6", f"{tmp}/cover.jpg"], check=True)
+        assert cover_matches(f"{tmp}/cover.jpg", f"{tmp}/a.mp4"), "own clip must match"
+        assert not cover_matches(f"{tmp}/cover.jpg", f"{tmp}/b.mp4"), "a different clip must not match"
     print("tiktok self-check OK")

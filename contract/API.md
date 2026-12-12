@@ -53,7 +53,7 @@ Changes go through a PR that touches only `contract/` and is approved by 1 FE + 
 | PUT | `/api/vision-settings` | `{ "prompt": "..." }` (`""` restores the default) | `VisionSettings` (organizer). Applies to the next uploads | `vision-settings.json` |
 | GET | `/api/challenges` | session required | `ChallengeList`: every challenge with your claim, your total points, your TikTok link | `challenges.json` |
 | POST | `/api/challenges/{id}/accept` | session required | `Challenge` with `claim.status: "accepted"` | `challenge.json` |
-| POST | `/api/challenges/{id}/claim` | session required, after posting on TikTok | `Challenge` with `claim.status: "checking"` (202). Poll `/api/challenges` until it is `passed`, `failed` or `not_found`. 409 if not accepted or TikTok isn't connected | `challenge.json` |
+| POST | `/api/challenges/{id}/claim` | session required, after posting on TikTok. Optional multipart `file`: the video they posted (TikTok only shares the cover, so this is what gets judged once the cover matches one of its frames) | `Challenge` with `claim.status: "checking"` (202). Poll `/api/challenges` until it is `passed`, `failed` or `not_found`. 409 if not accepted or TikTok isn't connected | `challenge.json` |
 | POST | `/api/tiktok/connect` | session required | `{ url }`: open it; TikTok login runs on Zernio and returns to the app at `/upload?tiktok=connected` or `?tiktok=error`. 503 if TikTok isn't configured | – |
 | DELETE | `/api/tiktok` | session required | 204, unlinks TikTok | – |
 

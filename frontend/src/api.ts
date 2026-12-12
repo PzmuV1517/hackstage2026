@@ -173,8 +173,11 @@ export const getChallenges = (signal?: AbortSignal) =>
   request('/challenges', challengeList as ChallengeList, { session: 'required', signal });
 export const acceptChallenge = (challengeId: string) =>
   request(`/challenges/${id(challengeId)}/accept`, challengeMock as Challenge, { method: 'POST', session: 'required' });
-export const claimChallenge = (challengeId: string) =>
-  request(`/challenges/${id(challengeId)}/claim`, challengeMock as Challenge, { method: 'POST', session: 'required' });
+export function claimChallenge(challengeId: string, clip?: Blob | { uri: string; name: string; type: string }) {
+  const body = new FormData();
+  if (clip) body.append('file', clip as Blob); // TikTok only shares the cover: the posted clip is what gets judged
+  return request(`/challenges/${id(challengeId)}/claim`, challengeMock as Challenge, { method: 'POST', session: 'required', body });
+}
 export const connectTikTok = () =>
   request<{ url: string }>('/tiktok/connect', { url: 'https://www.tiktok.com' }, { method: 'POST', session: 'required' });
 export const disconnectTikTok = () => request<void>('/tiktok', undefined, { method: 'DELETE', session: 'required' });
