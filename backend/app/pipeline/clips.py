@@ -245,10 +245,36 @@ def mix(studio, lives, start):
     return out
 
 
-def render_clip(song_play, segments_by_video, out_path):
+PHONE_RMS = 0.12  # phone-audio mode: every camera's sound is brought to this level
+PHONE_FADE_S = 0.04  # ...and crossfaded at each cut
+
+
+def phone_track(shots, start, end):
+    """Soundtrack made only of the cameras' own audio: each shot's sound, level-matched, crossfaded at the cuts."""
+    out, f = np.zeros((int((end - start) * AR), 2), np.float32), int(PHONE_FADE_S * AR)
+    for path, vs, t, d in shots:
+        if not path:
+            continue
+        lead = min(PHONE_FADE_S, vs)
+        x = pcm(path, vs - lead, d + lead + PHONE_FADE_S)
+        if not len(x):
+            continue
+        x = x * (PHONE_RMS / max(float(np.sqrt((x ** 2).mean())), 1e-6))
+        w = np.ones(len(x), np.float32)
+        k = min(2 * f, len(x) // 2)
+        w[:k], w[len(x) - k:] = np.linspace(0, 1, k), np.linspace(1, 0, k)
+        a = int((t - start - lead) * AR)
+        lo, hi = max(a, 0), min(a + len(x), len(out))
+        if hi > lo:
+            out[lo:hi] += (x * w[:, None])[lo - a:hi - a]
+    return np.tanh(out)
+
+
+def render_clip(song_play, segments_by_video, out_path, phone_audio=False):
     """song_play: SongPlay dict with "audioPath"; segments_by_video: {local_video_path: [segment, ...]}.
     Writes the mp4 to out_path. Each shot is encoded on its own (memory stays flat), the shots are joined
-    without re-encoding, and the audio (studio track, sometimes the camera's live sound) is mixed in numpy."""
+    without re-encoding, and the audio (studio track, sometimes the camera's live sound) is mixed in numpy.
+    phone_audio=True: nothing from the studio track is heard, the sound follows the camera on screen."""
     song_audio = load_audio(song_play["audioPath"])
     beats, loud = beats_and_loudness(song_audio)
     p = plan(segments_by_video, beats, loud)
@@ -256,6 +282,14 @@ def render_clip(song_play, segments_by_video, out_path):
         raise ValueError("no synced segments")
     start, end, shots = p
 
+    if phone_audio:
+        live, audio = [], phone_track(shots, start, end)
+    else:
+        live, audio = studio_with_live(shots, beats, loud, song_audio, song_play, start, end)
+    return encode(shots, audio, out_path, live)
+
+
+def studio_with_live(shots, beats, loud, song_audio, song_play, start, end):
     # live-sound candidates: one bar starting on each bar line, scored by the impact of that beat (+bonus at a cut)
     k = max(1, int(FPS))
     smooth = np.convolve(loud, np.ones(k) / k, "same")
@@ -279,8 +313,11 @@ def render_clip(song_play, segments_by_video, out_path):
             cands.append((t, d, clarity(cam_chroma[path], song_chroma, vs, t, d), clipped,
                           float(impact(t)) + (CUT_BONUS if t == t0 else 0.0), path, vs, short))
     live = pick_live(cands, end - start)
-    audio = mix(pcm(song_play["audioPath"], start, end - start), [(t, pcm(path, v, d)) for t, d, _, _, _, path, v, _ in live], start)
+    return live, mix(pcm(song_play["audioPath"], start, end - start), [(t, pcm(path, v, d)) for t, d, _, _, _, path, v, _ in live], start)
 
+
+def encode(shots, audio, out_path, live):
+    """Encode each shot on its own, join without re-encoding, lay the mixed audio under it."""
     fit = f"scale={W}:{H}:force_original_aspect_ratio=decrease,pad={W}:{H}:(ow-iw)/2:(oh-ih)/2,fps=30,setsar=1"
     with tempfile.TemporaryDirectory() as tmp:
         files = []
@@ -349,4 +386,13 @@ if __name__ == "__main__":  # self-check: python3 -m app.pipeline.clips (from ba
     dull = muffle(noise)
     hi = lambda x: np.abs(np.fft.rfft(x[:, 0]))[np.fft.rfftfreq(len(x), 1 / AR) > 2000].mean()
     assert hi(dull[-AR // 4:]) < 0.5 * hi(noise[-AR // 4:]), "the end of the build-up is muffled"
+    # phone-audio mode: a loud and a quiet camera end up at the same level, with no gap at the cut
+    with tempfile.TemporaryDirectory() as tmp:
+        for name, vol in (("loud", 0.5), ("quiet", 0.05)):
+            subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", f"sine=frequency=440:duration=4,volume={vol}",
+                            "-ac", "2", f"{tmp}/{name}.wav"], check=True)
+        track = phone_track([(f"{tmp}/loud.wav", 0.5, 0.0, 1.5), (f"{tmp}/quiet.wav", 2.0, 1.5, 1.5)], 0.0, 3.0)
+        rms = lambda a, b: float(np.sqrt((track[int(a * AR):int(b * AR)] ** 2).mean()))
+        assert abs(rms(0.2, 1.3) - rms(1.7, 2.8)) < 0.01, (rms(0.2, 1.3), rms(1.7, 2.8))  # level-matched
+        assert rms(1.45, 1.55) > 0.5 * rms(0.2, 1.3)  # crossfade, not a dropout at the cut
     print("clips self-check OK", round(s, 2), round(e, 2), len(shots), "shots", file=sys.stderr)
