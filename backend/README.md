@@ -22,6 +22,18 @@ docker compose logs -f api
 
 ## Full demo (API + web app + seeded videos)
 
+**From scratch (teammates):** the demo media lives in `backend/demo/` through Git LFS (private repo only: TikTok clips with planted metadata and a commercial song, never show them as real data).
+
+```sh
+git lfs install && git lfs pull      # once, downloads backend/demo/ (~135 MB)
+docker compose up -d --build
+python3 seed_demo.py                 # accounts (password festival2026), studio track, Trenta clip, 6 E85 cameras
+```
+
+Run `seed_demo.py` once per fresh database; a second run uploads duplicates, which are rejected.
+
+**By hand:**
+
 ```sh
 docker compose up -d --build          # db, SeaweedFS, API :8000 and the Expo web app :8081 (real API, no mocks)
 # one account per camera, then one clip each (planted-metadata demo clips, kept outside git)
