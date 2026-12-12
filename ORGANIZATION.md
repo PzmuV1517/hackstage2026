@@ -70,8 +70,8 @@ def read_metadata(path) -> dict | None
 #   {"capturedAt": datetime (tz-aware), "lat": float, "lng": float, "durationS": float} or None
 # BE3: apriltag.py (only called when read_metadata gave no location)
 def locate_by_apriltag(path) -> tuple[float, float] | None   # (lat, lng) of the tag's known position
-# BE2: filter.py (video classifier; the stub returns (True, None))
-def is_festival_footage(path) -> tuple[bool, str | None]
+# BE2: filter.py (video classifier; VISION_URL unset returns (True, None, []))
+def is_festival_footage(path) -> tuple[bool, str | None, list[str]]   # (ok, reject reason, tags)
 # BE1: sync.py
 def sync_segments(path, captured_at) -> list[dict]            # Segment dicts, see contract/types.ts
 # BE1: clips.py
@@ -82,7 +82,7 @@ def render_clip(song_play, segments_by_video, out_path) -> None  # writes the mp
 Stubs with these exact signatures are already in `backend/app/pipeline/`. Replace the body, keep the signature.
 Festival data (bounds, stages, setlists, song start times) is in `backend/app/festival.json`. Read it through `app.festival` (`SONG_PLAYS`, `FESTIVAL`, `to_map_xy`, `inside`).
 
-Rejection order in `run.py`: no metadata and no AprilTag → `missing_metadata` · outside bounds/dates → `outside_festival` · filter says no → `not_festival` · same time+place as an accepted video → `duplicate` · no segments → `no_song_match`.
+Rejection order in `run.py`: no metadata and no AprilTag → `missing_metadata` · outside bounds/dates → `outside_festival` · filter says no → `not_festival` or `unusable` · same time+place as an accepted video → `duplicate` · no segments → `no_song_match`.
 
 ### Metadata parsing rules (BE3, be strict)
 

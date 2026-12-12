@@ -106,6 +106,12 @@ check("/activity?from=2026-07-10T23:30:00%2B03:00&to=2026-07-11T00:00:00%2B03:00
 check(f"/song-plays/{sp}/multicam", "multicam.json")
 check("/missions?userId=" + user["id"], "missions.json")
 check("/dashboard", "dashboard.json")
+try:
+    check("/vision-settings", "vision-settings.json")
+except urllib.error.HTTPError as e:
+    if e.code != 503:
+        raise
+    print("vision-settings: 503, vision classifier not running")
 c = check("/clips", "clip-rendering.json", method="POST", body={"songPlayId": sp}, headers=auth)
 for _ in range(60):
     c = call("GET", f"/clips/{c['id']}", headers=auth)

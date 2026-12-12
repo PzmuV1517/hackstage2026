@@ -1,6 +1,6 @@
 import type {
   ActivityBucket, Clip, Dashboard, Festival, ISODate, MapSnapshot, Mission,
-  Multicam, Performance, Profile, Session, SignIn, SignUp, User, Video, VideoStatus,
+  Multicam, Performance, Profile, Session, SignIn, SignUp, User, Video, VideoStatus, VisionSettings,
 } from '../../contract/types';
 import { Platform } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
@@ -20,6 +20,7 @@ import rendering from '../../contract/mocks/clip-rendering.json';
 import ready from '../../contract/mocks/clip-ready.json';
 import dashboard from '../../contract/mocks/dashboard.json';
 import videos from '../../contract/mocks/videos.json';
+import visionSettings from '../../contract/mocks/vision-settings.json';
 
 export const USE_MOCKS = process.env.EXPO_PUBLIC_USE_MOCKS !== 'false';
 const base = process.env.EXPO_PUBLIC_API_URL?.replace(/\/+$/, '');
@@ -36,7 +37,7 @@ export const demoStart = USE_MOCKS ? activity.items[0]?.at : undefined;
 type List<T> = { items: T[] };
 type Options = {
   signal?: AbortSignal;
-  method?: 'POST' | 'PATCH' | 'DELETE';
+  method?: 'POST' | 'PATCH' | 'PUT' | 'DELETE';
   session?: 'start' | 'required';
   body?: FormData | Record<string, string>;
   query?: Record<string, string | number | undefined>;
@@ -145,3 +146,6 @@ export const getVideos = (filters: { status?: VideoStatus; songPlayId?: string; 
 export const moderateVideo = (videoId: string, status: 'accepted' | 'rejected') =>
   request(`/videos/${id(videoId)}`, (status === 'accepted' ? accepted : rejected) as Video,
     { method: 'PATCH', body: { status } });
+export const getVisionSettings = () => request<VisionSettings>('/vision-settings', visionSettings);
+export const saveVisionSettings = (prompt: string) =>
+  request<VisionSettings>('/vision-settings', visionSettings, { method: 'PUT', body: { prompt } });
