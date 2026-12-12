@@ -8,7 +8,9 @@ import { Svg, Defs, LinearGradient, Stop, Rect } from 'react-native-svg';
 import { AnimatedTabs, glass, Press } from '../components/AnimatedTabs';
 import { Label, Wordmark } from '../components/UI';
 import { color, fonts, ui } from '../theme';
+import { clock, date } from '../utils/time';
 import type { Pin } from './CoordinateAdapter';
+import type { Performance } from '../../../contract/types';
 
 export const filters = [
   { label: 'Explore', Icon: Compass }, { label: 'Stages', Icon: Layers },
@@ -68,8 +70,30 @@ export function Header({ panel, open, filter, change, narrow }: Panels & {
 
 const fold = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 
-export function Discovery({ pins, choose, panel, open, width, maxHeight, artists }: Panels & {
-  pins: Pin[]; choose: (pin: Pin) => void; width: number; maxHeight: number; artists: string;
+type Result = { pin: Pin; label: string; detail: string; at?: string };
+
+function search(pins: Pin[], shows: Performance[], query: string) {
+  const term = fold(query);
+  const results: Result[] = [];
+  if (term) for (const show of shows) {
+    const pin = pins.find(p => 'stageId' in p && p.stageId === show.stageId);
+    if (!pin) continue;
+    const artist = fold(show.artist + ' ' + show.id).includes(term);
+    const song = !artist && show.setlist.find(s => fold(s.title).includes(term));
+    if (!artist && !song) continue;
+    const at = song ? song.startsAt : show.startsAt;
+    results.push({ pin, at, label: song ? song.title + ' · ' + show.artist : show.artist,
+      detail: date(at) + ' · ' + clock(at) });
+  }
+  for (const pin of pins) {
+    const text = [pin.name, pin.id, pin.kind, 'note' in pin ? pin.note : '', pin.kind === 'activation' ? 'sponsor' : ''];
+    if (fold(text.join(' ')).includes(term)) results.push({ pin, label: pin.name, detail: pin.kind });
+  }
+  return results;
+}
+
+export function Discovery({ pins, choose, panel, open, width, maxHeight, shows }: Panels & {
+  pins: Pin[]; choose: (pin: Pin, at?: string) => void; width: number; maxHeight: number; shows: Performance[];
 }) {
   const [query, setQuery] = useState('');
   const input = useRef<React.ComponentRef<typeof TextInput>>(null);
@@ -77,10 +101,9 @@ export function Discovery({ pins, choose, panel, open, width, maxHeight, artists
   const searchStyle = useAnimatedStyle(() => ({
     width: withTiming(expanded ? Math.min(width - 26, 410) : 192, { duration: 230 }),
   }));
-  const results = expanded ? pins.filter(p => fold([p.name, p.id, p.kind, p.id === 'A' ? artists : '',
-    'note' in p ? p.note : '', p.kind === 'activation' ? 'sponsor' : ''].join(' ')).includes(fold(query))) : [];
+  const results = expanded ? search(pins, shows, query) : [];
   function close() { Keyboard.dismiss(); open(); setQuery(''); }
-  function select(pin: Pin) { close(); choose(pin); }
+  function select({ pin, at }: Result) { close(); choose(pin, at); }
   return <Animated.View style={[{ position: 'absolute', left: 13, top: 28, gap: 5, zIndex: 4 }, searchStyle]}>
     <View style={[ui.row, glass, { height: 34, paddingHorizontal: 10, backgroundColor: '#0e1014f2' }]}>
       <Search color={color.text} size={15} />
@@ -99,11 +122,11 @@ export function Discovery({ pins, choose, panel, open, width, maxHeight, artists
     {expanded && <Animated.View entering={FadeIn.duration(175)} style={[card, { maxHeight }]}>
       <ScrollView keyboardShouldPersistTaps="handled">
         {!results.length && <Label style={[ui.small, { paddingVertical: 12 }]}>No matching festival results</Label>}
-        {results.map(pin => <Press key={pin.id} accessibilityLabel={'Go to ' + pin.name}
-          style={[ui.row, { height: 42 }]} onPress={() => select(pin)}>
+        {results.map(result => <Press key={result.pin.id + result.label} accessibilityLabel={'Go to ' + result.label}
+          style={[ui.row, { height: 42 }]} onPress={() => select(result)}>
           <MapPin size={15} color={color.accent} />
-          <Label numberOfLines={1} style={[shortText, { flex: 1 }]}>{pin.name}</Label>
-          <Label style={{ color: color.secondary, fontSize: 10 }}>{pin.id === 'A' && fold(query) && fold(artists).includes(fold(query)) ? artists : pin.kind}</Label>
+          <Label numberOfLines={1} style={[shortText, { flex: 1 }]}>{result.label}</Label>
+          <Label style={{ color: color.secondary, fontSize: 10 }}>{result.detail}</Label>
           <ChevronRight size={14} color={color.secondary} />
         </Press>)}
       </ScrollView>

@@ -4,7 +4,7 @@ import { Check, ChevronDown, LocateFixed, MapPin, RotateCcw } from 'lucide-react
 import { glass, Press } from '../../components/AnimatedTabs';
 import { Label } from '../../components/UI';
 import { color, fonts, ui } from '../../theme';
-import { USE_MOCKS } from '../../api';
+import { DEMO_MODE } from '../../api';
 import type { Navigation } from './useMissionNavigation';
 
 const text = { fontFamily: fonts.medium, fontSize: 11 };
@@ -26,7 +26,7 @@ export function LocationControls({ nav, expanded, compact, toggle, reset }: {
         <LocateFixed size={16} color="#66b6ff" /><Label style={[text, { flex: 1 }]}>Use GPS</Label>
         {!nav.demo && <Check size={15} color={color.accent} />}
       </Press>
-      {USE_MOCKS && <>
+      {DEMO_MODE && <>
         <Press accessibilityLabel="Use Demo Location" style={[ui.row, ui.line, { height: 35 }]}
           onPress={() => { nav.changeSource(true); toggle(); }}>
           <MapPin size={16} color={color.vip} /><Label style={[text, { flex: 1 }]}>Demo Location</Label>
@@ -35,7 +35,7 @@ export function LocationControls({ nav, expanded, compact, toggle, reset }: {
         <Press accessibilityLabel="Reset demo position" style={[ui.row, ui.line, { height: 35 }]} onPress={reset}>
           <RotateCcw size={15} color={color.text} /><Label style={[text, { flex: 1 }]}>Reset demo position</Label>
         </Press>
-        <Label style={{ color: '#b7bdcd', fontSize: 10, paddingVertical: 4 }}>Long-press a walkway to move your demo position.</Label>
+        <Label style={{ color: '#b7bdcd', fontSize: 10, paddingVertical: 4 }}>Simulated GPS. Long-press a walkway to move.</Label>
       </>}
     </Animated.View>}
     {!expanded && !!nav.message && (!nav.mission || compact) &&

@@ -31,7 +31,11 @@ export function mapPins(festival: Festival, mock: boolean, videos: Recording[], 
   const units = live ? W : demoUnits;
   const songs = shows.flatMap(show => show.setlist);
   return [
-    ...places,
+    ...places.map(place => {
+      if (place.kind !== 'stage' && place.kind !== 'music') return place;
+      const stage = festival.stages.find(s => s.name === place.name || s.name === place.note);
+      return { ...place, stageId: mock && place.id === 'A' ? 'st_main' : stage?.id };
+    }),
     ...videos.map(video => ({
       ...project(video), kind: 'video' as const, id: video.videoId, video,
       name: (songs.find(song => song.id === video.songPlayId)?.title ?? 'Recording') + ' · ' + video.videoId,

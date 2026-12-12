@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Keyboard, Pressable, StyleSheet, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
-import { USE_MOCKS } from '../api';
+import { DEMO_MODE, USE_MOCKS } from '../api';
 import { Label } from '../components/UI';
 import { Press, tick } from '../components/AnimatedTabs';
 import { color, ui } from '../theme';
@@ -45,9 +45,13 @@ function FestivalMap({ width, height: total, ...props }: Parameters<typeof useMa
   const stops = [Math.max(87, total * 0.13), Math.min(245, Math.max(207, total * 0.31)), Math.max(215, total * 0.69)];
   const cover = stops[snap];
   const missions = filter === 3;
-  const nav = useMissionNavigation(data, missions, selected?.kind === 'mission' ? selected : undefined,
+  const current = selected && data.pins.find(p => p.id === selected.id && p.kind === selected.kind);
+  const nav = useMissionNavigation(data, missions, current?.kind === 'mission' ? current : undefined,
     suggest && !selected && layers.Missions);
-  const target = nav.mission ?? selected;
+  const target = nav.mission ?? current;
+  useEffect(() => {
+    if (selected && !current) setSelected(undefined);
+  }, [selected, current]);
   const pins = useMemo(() => missions ? data.pins.map(p => {
     if (!isMission(p)) return p;
     const entry = approach(p);
@@ -66,7 +70,7 @@ function FestivalMap({ width, height: total, ...props }: Parameters<typeof useMa
       else if (nav.mission) camera.focus(nav.mission);
       else if (nav.position) camera.overview(cover);
     }
-  }, [missions, nav.route, nav.mission, !!nav.trip]);
+  }, [missions, nav.mission?.id, nav.route?.length, nav.demo, !!nav.trip]);
   useEffect(() => {
     if (!nav.following || !nav.position) { lastFocus.current = undefined; return; }
     if (!lastFocus.current || distance(nav.position, lastFocus.current) > 5 || nav.trip?.arrived) {
@@ -81,10 +85,11 @@ function FestivalMap({ width, height: total, ...props }: Parameters<typeof useMa
     camera.focus(nav.position);
   }
   const activeVideos = data.pins.some(p => p.kind === 'video');
-  const artists = USE_MOCKS ? data.shows.filter(s => s.stageId === 'st_main').map(s => s.artist).join(', ') : '';
-  const caption = nav.mission ? nav.demo ? 'Demo Location · 2025 · Demo estimates' : 'GPS · 2025 demo mission'
+  const caption = missions && nav.demo ? 'Demo Location · Simulated GPS · Demo estimates'
+    : missions && nav.mission ? 'GPS · ' + clock(data.missionAt)
     : USE_MOCKS ? '2025 demo · ' + (data.inWindow && data.snapshot ?
-    'Illustrative pins at ' + clock(data.snapshot.at) : 'No map snapshot for this time') : 'API positions awaiting map alignment';
+    'Illustrative pins at ' + clock(data.snapshot.at) : 'No map snapshot for this time')
+    : DEMO_MODE ? 'Festival clock · ' + clock(data.missionAt) : 'Festival map · Approximate positions';
 
   function open(next?: Panel) {
     if (next !== 'search') Keyboard.dismiss();
@@ -119,6 +124,7 @@ function FestivalMap({ width, height: total, ...props }: Parameters<typeof useMa
     setCollection(group);
     setSnap(1);
     if (isMission(pin)) {
+      data.followClock();
       setFilter(3);
       setLayers(old => ({ ...old, Missions: true }));
     } else {
@@ -127,26 +133,29 @@ function FestivalMap({ width, height: total, ...props }: Parameters<typeof useMa
     }
   }
   useEffect(() => {
-    if (!missionId) return;
+    if (!missionId || !data.missionsReady) return;
     const pin = data.pins.find(p => p.kind === 'mission' && p.id === missionId);
     if (pin) {
-      if (USE_MOCKS && demoLocation === '1' && !nav.demo) nav.changeSource(true);
+      if (DEMO_MODE && demoLocation === '1' && !nav.demo) nav.changeSource(true);
       choose(pin);
       // Reopening the same target may leave the route unchanged. Restore its preview too.
       if (pin.id === nav.mission?.id && nav.route) {
         setSnap(1);
         camera.frame(nav.route.points, stops[1]);
       }
+    } else {
+      clear();
     }
     setFilter(3);
     router.setParams({ missionId: undefined, demoLocation: undefined });
-  }, [missionId]);
+  }, [missionId, demoLocation, data.missions, data.missionsReady]);
 
   function changeFilter(index: number) {
     open();
     if (missions && index === 3 && nav.trip) return;
     clear();
     setFilter(index);
+    if (index === 0 || index === 3) data.followClock();
     if (index === 3) {
       setSuggest(true);
       setLayers(old => ({ ...old, Missions: true }));
@@ -162,8 +171,15 @@ function FestivalMap({ width, height: total, ...props }: Parameters<typeof useMa
       {panel && <Pressable accessibilityLabel="Dismiss panel" style={[StyleSheet.absoluteFill, { backgroundColor: '#04061142' }]}
         onPress={() => open()} />}
       {snap !== 2 && height - cover > 104 && <>
-        {panel !== 'layers' && panel !== 'location' && <Discovery pins={pins} choose={choose} panel={panel} open={open}
-          artists={artists} width={width} maxHeight={Math.max(96, Math.min(310, height - cover - 77))} />}
+        {panel !== 'layers' && panel !== 'location' && <Discovery pins={pins} panel={panel} open={open}
+          shows={data.shows} choose={(pin, at) => {
+            choose(pin);
+            if (at) {
+              data.showTime(at);
+              setFilter(1);
+              setLayers(old => ({ ...old, Stages: true }));
+            }
+          }} width={width} maxHeight={Math.max(96, Math.min(310, height - cover - 77))} />}
         {missions && (!panel || panel === 'location') && <LocationControls nav={nav} compact={!snap} expanded={panel === 'location'}
           toggle={() => open(panel ? undefined : 'location')}
           reset={() => { open(); nav.reset(); setSuggest(true); camera.overview(cover); }} />}
@@ -182,9 +198,9 @@ function FestivalMap({ width, height: total, ...props }: Parameters<typeof useMa
       </>}
       <MapSheet snap={snap} stops={stops} caption={caption} change={changeSnap} close={target ? clear : undefined}>
         {!!data.error && <Press onPress={data.reload}><Label style={{ color: color.error }}>{data.error} · Retry</Label></Press>}
-        {nav.mission ? <MissionNavigationSheet nav={nav} at={data.at} compact={!snap} expanded={snap === 2}
+        {nav.mission ? <MissionNavigationSheet nav={nav} at={data.missionAt} compact={!snap} expanded={snap === 2}
           close={clear} recenter={recenter} start={() => { setSelected(nav.mission); setSnap(1); nav.start(); }} />
-          : selected && !isMission(selected) ? <Details key={selected.id + collection.length} data={data} pin={selected} choose={choose}
+          : current && !isMission(current) ? <Details key={current.id + collection.length} data={data} pin={current} choose={choose}
           collection={collection} compact={!snap} expanded={snap === 2} expand={() => changeSnap(2)} /> :
           <>
             <Timeline data={data} compact={!snap} expanded={snap === 2} />

@@ -6,6 +6,7 @@ import { Platform } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import { demoLogin, demoRestore, demoSignOut } from './player/demoAccount';
 import { shift } from './utils/time';
+import { replayTime, syncFestivalClock } from './map/festivalTime';
 import user from '../../contract/mocks/user.json';
 import userVideos from '../../contract/mocks/user-videos.json';
 import festival from '../../contract/mocks/festival.json';
@@ -34,9 +35,9 @@ export function onSessionExpired(handler: () => void) {
 }
 
 // Mocks open on the fixture moment; a server demo can open on a replayed moment with EXPO_PUBLIC_DEMO_TIME.
-const replay = process.env.EXPO_PUBLIC_DEMO_TIME || undefined;
-export const demoTime = USE_MOCKS ? snapshot.at : replay;
-export const demoStart = USE_MOCKS ? activity.items[0]?.at : replay && shift(replay, -15);
+export const demoTime = USE_MOCKS ? snapshot.at : replayTime;
+export const demoStart = USE_MOCKS ? activity.items[0]?.at : replayTime && shift(replayTime, -15);
+export const DEMO_MODE = !!demoTime;
 type List<T> = { items: T[] };
 type Options = {
   signal?: AbortSignal;
@@ -91,6 +92,7 @@ async function request<T>(path: string, fixture: T, options: Options = {}): Prom
   const data = await response.json().catch(() => null);
   if (!response.ok) throw new ApiError(data?.error ?? `Request failed (${response.status})`, response.status);
   if (data === null) throw new ApiError('Invalid response from Crowdly.', response.status);
+  if (path === '/missions') syncFestivalClock(data.items, response.headers.get('date'));
   return data;
 }
 
@@ -137,8 +139,8 @@ export const getVideo = (videoId: string) =>
   request(`/videos/${id(videoId)}`, (videoId === rejected.id ? rejected : videoId === processing.id ? processing : accepted) as Video);
 export const getMulticam = (songPlayId: string) =>
   request<Multicam>(`/song-plays/${id(songPlayId)}/multicam`, multicam);
-export function getMissions(userId: string) {
-  return request<List<Mission>>('/missions', missions, { query: { userId } });
+export function getMissions(userId: string, signal?: AbortSignal) {
+  return request<List<Mission>>('/missions', missions, { query: { userId }, signal });
 }
 export const createClip = (songPlayId: string) =>
   request('/clips', rendering as Clip, { method: 'POST', session: 'required', body: { songPlayId } });

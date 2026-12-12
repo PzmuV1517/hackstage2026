@@ -14,10 +14,12 @@ const blue = '#1881ff';
 export function RouteLayer({ route, camera, travel }: { route: Route; camera: Camera; travel: number }) {
   const draw = useSharedValue(0);
   const covered = useSharedValue(travel);
+  const first = route.points[0], last = route.points.at(-1);
+  // A refresh can return an identical path with a new object identity.
   useEffect(() => {
     draw.value = 0;
     draw.value = withTiming(route.length, { duration: 540 });
-  }, [route]);
+  }, [route.length, first?.x, first?.y, last?.x, last?.y]);
   useEffect(() => {
     covered.value = withTiming(travel, { duration: 345, easing: Easing.linear });
   }, [travel]);

@@ -3,7 +3,7 @@ import { View } from 'react-native';
 import { router } from 'expo-router';
 import { ArrowUpRight, AudioLines, BadgeCheck, ChartNoAxesColumnIncreasing, ChevronRight,
   Music, Play, Video, type LucideIcon } from 'lucide-react-native';
-import { getVideo, USE_MOCKS } from '../api';
+import { getVideo } from '../api';
 import { AnimatedTabs, glass, Press } from '../components/AnimatedTabs';
 import { Label } from '../components/UI';
 import { useResource } from '../hooks/useResource';
@@ -11,6 +11,7 @@ import { color, fonts, ui } from '../theme';
 import { clock, date } from '../utils/time';
 import type { Pin, Recording } from './CoordinateAdapter';
 import type { MapData } from './useMapData';
+import { festivalTime } from './festivalTime';
 import { VideoCard } from './VideoMarkers';
 import type { Choose } from './MapLayers';
 
@@ -44,6 +45,7 @@ function Preview({ video, data, compact }: { video: Recording; data: MapData; co
   const { videoId, songPlayId } = video;
   const details = useResource(useCallback(() => getVideo(videoId), [videoId]));
   const record = details.data?.id === videoId ? details.data : undefined;
+  const captured = record?.capturedAt && festivalTime(Date.parse(record.capturedAt), data.at);
   const song = data.shows.flatMap(p => p.setlist).find(s => s.id === songPlayId);
   return <View style={{ gap: 12 }}>
     <View style={ui.row}>
@@ -51,7 +53,7 @@ function Preview({ video, data, compact }: { video: Recording; data: MapData; co
       <View style={{ flex: 1, gap: 3 }}>
         <Label style={heading}>{song?.title ?? 'Recording'}</Label>
         <Label style={fine}>{[song?.artist, record?.username && '@' + record.username, videoId].filter(Boolean).join(' · ')}</Label>
-        {!compact && record?.capturedAt && <Label style={fine}>{date(record.capturedAt)} · {clock(record.capturedAt)}</Label>}
+        {!compact && captured && <Label style={fine}>{date(captured)} · {clock(captured)}</Label>}
       </View>
     </View>
     {!compact && (songPlayId && song ?
@@ -87,9 +89,10 @@ export function Details({ data, pin, choose, compact, expanded, expand, collecti
     <Label style={ui.small}>{pin.note} · Beach, Please! 2026</Label>
   </View>;
 
-  // Only the fixture Main Stage has a verified semantic match. Never
-  // attribute a recording to a stage by screen proximity.
-  const shows = pin.id === 'A' && USE_MOCKS ? data.shows.filter(p => p.stageId === 'st_main') : [];
+  const shows = data.shows.filter(p => p.stageId === pin.stageId);
+  const time = Date.parse(data.at);
+  const featured = shows.find(p => Date.parse(p.startsAt) <= time && time < Date.parse(p.endsAt))
+    ?? shows.find(p => Date.parse(p.startsAt) > time) ?? shows.at(-1);
   const songs = shows.flatMap(p => p.setlist);
   const videos = data.videos.filter(v => songs.some(s => s.id === v.songPlayId));
   const first = videos[0];
@@ -110,10 +113,10 @@ export function Details({ data, pin, choose, compact, expanded, expand, collecti
           <BadgeCheck color={color.accent} fill={color.accent} stroke={color.bg} size={16} />
         </View>
         <Label style={fine}>{pin.note} · {pin.id}</Label>
-        {!compact && shows[0] && <Press onPress={() => select(2)}
+        {!compact && featured && <Press onPress={() => select(2)}
           style={[glass, ui.row, { backgroundColor: '#24222c', borderRadius: 8, paddingVertical: 3, paddingHorizontal: 6 }]}>
           <AudioLines color="#ff8bab" size={13} />
-          <Label numberOfLines={1} style={[fine, { flex: 1, color: color.text }]}>{shows[0].artist} · {clock(shows[0].startsAt)}</Label>
+          <Label numberOfLines={1} style={[fine, { flex: 1, color: color.text }]}>{featured.artist} · {clock(featured.startsAt)}</Label>
           <ChevronRight color={color.text} size={12} />
         </Press>}
       </View>

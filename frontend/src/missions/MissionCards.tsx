@@ -3,7 +3,7 @@ import { Image, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { router } from 'expo-router';
 import { Check, Flag, MapPin, Navigation, PersonWalking } from 'lucide-react-native';
 import Animated, { useReducedMotion, ZoomIn } from 'react-native-reanimated';
-import { USE_MOCKS } from '../api';
+import { DEMO_MODE } from '../api';
 import { Press, tick } from '../components/AnimatedTabs';
 import { Label } from '../components/UI';
 import { color, fonts, ui } from '../theme';
@@ -52,7 +52,7 @@ export function Destination({ item }: Props) {
 
 export function MissionDirectionsButton({ item, close }: Props & { close?: () => void }) {
   if (item.status !== 'Available') return null;
-  if (!item.estimate) return <Label style={styles.body}>{USE_MOCKS
+  if (!item.estimate) return <Label style={styles.body}>{DEMO_MODE
     ? 'No connected route from this demo location.' : 'Directions are unavailable until the festival map is calibrated.'}</Label>;
   return <Press accessibilityLabel="Get directions" style={[ui.row, ui.control, { backgroundColor: color.accent }]}
     onPress={() => {

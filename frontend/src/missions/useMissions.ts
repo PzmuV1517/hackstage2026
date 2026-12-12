@@ -1,18 +1,17 @@
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { AppState } from 'react-native';
-import { useFocusEffect } from 'expo-router';
+import { useContext, useEffect, useMemo, useRef } from 'react';
 import type { Festival, Mission } from '../../../contract/types';
-import { getFestival, getMissions, USE_MOCKS } from '../api';
+import { DEMO_MODE, getFestival, USE_MOCKS } from '../api';
 import { tick } from '../components/AnimatedTabs';
+import { useResource } from '../hooks/useResource';
 import { mapPins } from '../map/CoordinateAdapter';
+import { useMissionFeed } from '../map/useMissionFeed';
 import { DemoSession } from '../map/navigation/DemoSession';
 import { demoMetresPerUnit, isMission, missionStatus, routeTo, walkingEstimate } from '../map/navigation/RouteCalculator';
 import { useAccount } from '../player/account';
 
-type Data = { userId: string; items: Mission[]; festival: Festival; at: string };
 type Session = React.ContextType<typeof DemoSession>;
 
-function present({ items, festival, at }: Data, session: Session) {
+function present(items: Mission[], festival: Festival, at: string, session: Session) {
   const time = USE_MOCKS ? session.at : at;
   const pins = mapPins(festival, USE_MOCKS, [], items, []).filter(isMission);
   const sites = [...festival.places, ...festival.stages];
@@ -23,7 +22,7 @@ function present({ items, festival, at }: Data, session: Session) {
     const status = state === 'Outside window'
       ? Date.parse(time) < Date.parse(mission.startsAt) ? 'Upcoming' : 'Ended'
       : state;
-    const remaining = pin && status === 'Available' ? session.active?.id === mission.id
+    const remaining = DEMO_MODE && pin && status === 'Available' ? session.active?.id === mission.id
       ? session.active.remaining : routeTo(session.position, pin, time)?.length : undefined;
     const estimate = remaining === undefined ? undefined : walkingEstimate(remaining, demoMetresPerUnit);
     const stand = site?.name === 'Coca-Cola stand';
@@ -46,54 +45,21 @@ export function useMissions() {
   const userId = account?.user?.id ?? '';
   const ready = USE_MOCKS || account !== undefined;
   const session = useContext(DemoSession);
-  const [data, setData] = useState<Data>();
-  const [error, setError] = useState('');
-  const [attempt, retry] = useState(0);
-  const [refreshing, setRefreshing] = useState(false);
-  const previous = useRef<Data | undefined>(undefined);
-
-  useFocusEffect(useCallback(() => {
-    if (!ready) return;
-    let active = true;
-    let timer: ReturnType<typeof setTimeout>;
-    let festival: Festival | undefined;
-    async function refresh(id: string) {
-      try {
-        const [response, venue] = await Promise.all([getMissions(id), festival ?? getFestival()]);
-        if (!active) return;
-        festival = venue;
-        setData({ userId: id, items: response.items, festival, at: new Date().toISOString() });
-        setError('');
-      } catch (e) {
-        if (active) {
-          setError(e instanceof Error ? e.message : 'Could not load missions.');
-          // Keep the last confirmed progress, but keep expired recording windows closed.
-          setData(last => last && { ...last, at: new Date().toISOString() });
-        }
-      } finally {
-        if (active) {
-          setRefreshing(false);
-          if (!USE_MOCKS && AppState.currentState === 'active') timer = setTimeout(() => refresh(id), 15000);
-        }
-      }
-    }
-    setError('');
-    void refresh(userId);
-    const listener = AppState.addEventListener('change', state => {
-      if (state === 'active') retry(n => n + 1);
-      else clearTimeout(timer);
-    });
-    return () => { active = false; clearTimeout(timer); listener.remove(); };
-  }, [userId, ready, attempt]));
+  const venue = useResource(getFestival);
+  const { feed, refreshing, reload } = useMissionFeed(userId, ready);
+  const previous = useRef<typeof feed>(undefined);
 
   useEffect(() => {
     const old = previous.current;
-    if (data && old?.userId === data.userId &&
-      data.items.some(m => m.completed && old.items.some(p => p.id === m.id && !p.completed))) tick();
-    previous.current = data;
-  }, [data]);
+    if (feed && old?.userId === feed.userId &&
+      feed.items?.some(m => m.completed && old.items?.some(p => p.id === m.id && !p.completed))) tick();
+    previous.current = feed;
+  }, [feed]);
 
-  const items = useMemo(() => data && data.userId === userId ? present(data, session) : undefined,
-    [data, session, userId]);
-  return { items, error, refreshing, reload: () => { setRefreshing(true); retry(n => n + 1); } };
+  const items = useMemo(() => feed?.items && venue.data ? present(feed.items, venue.data, feed.now, session) : undefined,
+    [feed, venue.data, session]);
+  return { items, error: venue.error || feed?.error, refreshing, reload: () => {
+    if (venue.error) venue.retry();
+    reload();
+  } };
 }

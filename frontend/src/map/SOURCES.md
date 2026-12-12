@@ -16,11 +16,15 @@ Use the original layers under the project's terms. No source artwork, sponsor lo
 
 The contract fixtures describe July 2025, including just one map snapshot at 22:06 on 10 July. The histogram covers a different granularity. Show the snapshot only within its five-minute window. Counts in the stage sheet use the matched setlist IDs, excluding the unmatched recording. Heat sums Gaussian contributions from the map endpoint with a 44-unit standard deviation. Colors are relative to the window peak with a minimum peak of two. This measures recording activity only.
 
-`CoordinateAdapter.ts` rotates the 2025 mock offsets around `st_main` by 180 degrees at 690 plan units per normalized unit to illustrate a stage-facing audience. It preserves the input IDs and relative displacements. The scale is an illustration choice. The old sponsor mission does not establish a sponsor location in 2026. No second-stage equivalence is assumed. The adapter is disabled for non-mock data.
+`CoordinateAdapter.ts` rotates the 2025 mock offsets around `st_main` by 180 degrees at 690 plan units per normalized unit to illustrate a stage-facing audience. It preserves the input IDs and relative displacements. This projection applies only to the 2025 fixture.
 
-Before enabling live spatial layers, supply edition-specific normalized stage, mission, place and accepted video coordinates, matching performance and song IDs, real thumbnails and time windows. Confirm coordinate axes, bounds and registration against several non-collinear plan landmarks, including the main stage and gates. The current backend has 2026 bounds but repeats the mock stage positions. GPS bounds alone cannot align this diagram. Replace the projection and stage ID mapping once calibrated. Until then live positions are withheld, and the expanded timeline lists available video IDs.
+The 2026 API uses normalized plan coordinates (x × 1080, y × 1020). Stage names and plan labels identify the corresponding stage IDs. Performances and recordings are associated by stage and song IDs. The illustration has no surveyed GPS calibration.
 
-Demo registration (December 2026): for live 2026 data the API's normalized x/y are read as fractions of this plan (x·1080, y·1020), and `backend/app/festival.json` places stages and places in that frame (Main Stage A = 0.214, 0.776). The backend maps GPS to x/y linearly through the festival bounds, so planted demo GPS lands on the plan. This is not a surveyed fit and must be replaced before real positions are shown.
+## Festival clock
+
+For the API demo, set `EXPO_PUBLIC_USE_MOCKS=false` and match `EXPO_PUBLIC_DEMO_TIME` to the backend's `DEMO_NOW`. Set `EXPO_PUBLIC_DEMO_STARTED_AT` in the local Expo environment to the API worker's actual UTC launch timestamp. Refresh this value when the worker restarts. Leave both time variables unset for real time.
+
+The API supplies mission windows but has no simulation clock endpoint. With no worker timestamp the client begins at the configured replay time and can only estimate the current time from observed ten-minute mission windows. A replay selection changes the recording window. Mission eligibility continues to follow festival time.
 
 ## Mission navigation
 
