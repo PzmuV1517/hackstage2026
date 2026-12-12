@@ -3,8 +3,8 @@ as possible, and cut between them where they overlap. Owner: BE1.
 
 1. Beats + loudness come from the studio track. The impact = the biggest jump in loudness (a drop / chorus hit);
    the clip starts LEAD_BEATS before it, on a beat, and the song then plays continuously for CLIP_S.
-2. Coverage: confirmed synced segments first; where none covers, a camera keeps rolling past its confirmed part
-   at the same offset for as long as its video lasts. Nothing at all -> black (rare: the window prefers coverage).
+2. Only confirmed synced segments are used, so what you see is what was playing at that moment. The window
+   prefers moments the cameras cover; a moment nobody filmed is black (rare).
 3. Where 2+ cameras cover, cut on the beat: a bar per shot, FAST_BEATS in the loudest moments, sweeping between
    neighbouring cameras (left -> center -> right and back). A lone camera just keeps rolling.
 """
@@ -17,13 +17,14 @@ import numpy as np
 
 from app.pipeline.sync import FPS, HOP, load_audio
 
-CLIP_S = 30.0  # target clip length (a reel)
+CLIP_S = 60.0  # target clip length
 LEAD_BEATS = 8  # start 2 bars before the impact
 RISE_BEFORE_S, RISE_AFTER_S = 4.0, 2.0  # impact = loudness after minus loudness before
 BAR_BEATS = 4  # normal shot: one bar (~1.9 s at 129 BPM)
 FAST_BEATS = 2  # shot length in the loudest moments
 FAST_LOUD = 0.8  # "loudest" = loudness at the cut >= this share of the window's max
 FALLBACK_CUT_S = 2.0  # when no beat is found
+MIN_SHOT_S = 0.5  # never cut to a camera that can't hold this long
 W, H = 720, 1280  # portrait, like the phones that filmed it
 
 
@@ -59,21 +60,17 @@ def plan(segments_by_video, beats, loudness):
         return None
     song_s = len(loudness) / FPS
     n = len(loudness)
-    cams = {}
-    for p, ss in segments_by_video.items():
-        conf = [(s["songStartS"], s["songStartS"] + s["durationS"], s["songStartS"] - s["videoStartS"]) for s in ss]
-        off = max(conf, key=lambda c: c[1] - c[0])[2]  # offset of the longest confirmed part
-        vdur = ss[0].get("videoDurationS") or max(c[1] - c[2] for c in conf)
-        cams[p] = {"x": ss[0].get("x") or 0.0, "conf": conf, "ext": (max(0.0, off), min(song_s, off + vdur), off)}
+    cams = {p: {"x": ss[0].get("x") or 0.0,
+                "conf": [(s["songStartS"], s["songStartS"] + s["durationS"], s["songStartS"] - s["videoStartS"]) for s in ss]}
+            for p, ss in segments_by_video.items()}
 
     def frames(a, b):
         return slice(max(0, int(np.ceil(a * FPS))), max(0, min(n, int(b * FPS))))
-    conf_n, any_cov = np.zeros(n), np.zeros(n)
+    conf_n = np.zeros(n)
     for c in cams.values():
         for a, b, _ in c["conf"]:
             conf_n[frames(a, b)] += 1
-        any_cov[frames(*c["ext"][:2])] = 1
-    any_cov = np.maximum(any_cov, conf_n > 0)
+    any_cov = (conf_n > 0).astype(float)
 
     # 1. impact moment and window
     k = max(1, int(FPS))
@@ -114,39 +111,37 @@ def plan(segments_by_video, beats, loudness):
 
     # 3. who covers each slot, sweeping between neighbours
     def options(t):
-        conf = [(p, b, off) for p, c in cams.items() for a, b, off in c["conf"] if a <= t + 0.01 and b > t + 0.05]
-        if conf:
-            return conf
-        return [(p, c["ext"][1], c["ext"][2]) for p, c in cams.items() if c["ext"][0] <= t + 0.01 and c["ext"][1] > t + 0.05]
+        return [(p, b, off) for p, c in cams.items() for a, b, off in c["conf"] if a <= t + 0.01 and b > t + 0.05]
 
-    shots, last, direction = [], None, 1
-    for t, nxt in zip(edges, edges[1:]):
-        while t < nxt - 0.05:
-            opts = options(t)
-            if not opts:  # nobody filmed this moment: black until a camera picks up
-                starts = [c["ext"][0] for c in cams.values() if c["ext"][0] > t] + [a for c in cams.values() for a, _, _ in c["conf"] if a > t]
-                d = min([nxt] + starts) - t
-                shots.append((None, 0.0, t, d))
-                t += d
-                continue
-            others = [o for o in opts if o[0] != last] or opts
-            x = lambda p: cams[p]["x"]
-            if last is None or last not in cams:
-                pick = min(others, key=lambda o: (x(o[0]) * direction, -o[1]))
-            else:
-                ahead = [o for o in others if (x(o[0]) - x(last)) * direction > 0]
-                if not ahead:
-                    direction = -direction
-                    ahead = [o for o in others if (x(o[0]) - x(last)) * direction > 0] or others
-                pick = min(ahead, key=lambda o: (abs(x(o[0]) - x(last)), -o[1]))
-            p, b, off = pick
-            d = min(b, nxt) - t
-            shots.append((p, t - off, t, d))
-            last, t = p, t + d
+    shots, last, direction, t = [], None, 1, start
+    while t < end - 0.05:
+        nxt = next((c for c in edges[1:] if c >= t + MIN_SHOT_S - 1e-9), end)  # skip a cut that would leave a flash shot
+        opts = options(t)
+        if not opts:  # nobody filmed this moment: black until a camera picks up
+            starts = [a for c in cams.values() for a, _, _ in c["conf"] if a > t]
+            d = min([nxt] + starts) - t
+            shots.append((None, 0.0, t, d))
+            t += d
+            continue
+        opts = [o for o in opts if o[1] - t >= min(MIN_SHOT_S, nxt - t)] or opts  # no flash shots
+        others = [o for o in opts if o[0] != last] or opts
+        x = lambda p: cams[p]["x"]
+        if last is None or last not in cams:
+            pick = min(others, key=lambda o: (x(o[0]) * direction, -o[1]))
+        else:
+            ahead = [o for o in others if (x(o[0]) - x(last)) * direction > 0]
+            if not ahead:
+                direction = -direction
+                ahead = [o for o in others if (x(o[0]) - x(last)) * direction > 0] or others
+            pick = min(ahead, key=lambda o: (abs(x(o[0]) - x(last)), -o[1]))
+        p, b, off = pick
+        d = min(b, nxt) - t
+        shots.append((p, t - off, t, d))
+        last, t = p, t + d
 
     merged = []  # a camera that keeps rolling across a cut point is one shot
     for s in shots:
-        if merged and s[0] is not None and merged[-1][0] == s[0] and abs(merged[-1][1] + merged[-1][3] - s[1]) < 0.02:
+        if merged and merged[-1][0] == s[0] and (s[0] is None or abs(merged[-1][1] + merged[-1][3] - s[1]) < 0.02):
             m = merged.pop()
             s = (m[0], m[1], m[2], m[3] + s[3])
         merged.append(s)
@@ -194,11 +189,13 @@ if __name__ == "__main__":  # self-check: python3 -m app.pipeline.clips (from ba
             "b": [{"songStartS": 28, "videoStartS": 3, "durationS": 12, "x": 0.5, "y": 0.5, "videoDurationS": 50}],
             "c": [{"songStartS": 45, "videoStartS": 0, "durationS": 15, "x": 0.9, "y": 0.5, "videoDurationS": 15}]}
     s, e, shots = plan(segs, beats, loud)
-    assert abs(s - 26) < 1e-6 and abs(e - 56) < 1e-6, (s, e)  # 2 bars (8 beats) before the drop at 30 s
+    assert abs(s - 26) < 1e-6 and abs(e - 60) < 0.1, (s, e)  # 2 bars (8 beats) before the drop at 30 s, to the end
     assert abs(sum(d for *_, d in shots) - (e - s)) < 1e-6, shots  # the whole window is filled
-    assert all(p is not None for p, *_ in shots), shots  # 40-45 has no confirmed camera, but 'b' still has footage: no black
     offs = {"a": 20, "b": 25, "c": 45}
-    assert all(abs(vs - (t - offs[p])) < 1e-6 for p, vs, t, _ in shots), shots  # video time = song time - offset
+    assert all(p is None or abs(vs - (t - offs[p])) < 1e-6 for p, vs, t, _ in shots), shots  # video time = song time - offset
     assert all(x[0] != y[0] for x, y in zip(shots, shots[1:])), shots  # merged: no cut to the same camera
-    assert [p for p, _, t, d in shots if t <= 42 < t + d] == ["b"], shots  # 'b' keeps rolling past its confirmed part (28-40)
+    assert all(d >= MIN_SHOT_S - 1e-6 for *_, d in shots[:-1]), shots  # no flash shots
+    assert [p for p, _, t, d in shots if t <= 42 < t + d] == [None], shots  # nobody confirmed 40-45: black, no unverified footage
+    for p, vs, t, d in shots:  # every shot lies inside a confirmed segment of its camera
+        assert p is None or any(x["songStartS"] - 1e-6 <= t and t + d <= x["songStartS"] + x["durationS"] + 1e-6 for x in segs[p]), (p, t, d)
     print("clips self-check OK", round(s, 2), round(e, 2), len(shots), "shots", file=sys.stderr)
