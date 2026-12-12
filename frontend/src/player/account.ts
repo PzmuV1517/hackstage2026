@@ -1,12 +1,17 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { Platform } from 'react-native';
-import type { Clip, Profile, SignIn, SignUp } from '../../../contract/types';
-import { authenticate, createClip, endSession, onSessionExpired, restoreSession } from '../api';
+import { CONTENT_VERSION, type Clip, type ClipEdit, type Profile, type SignIn, type SignUp } from '../../../contract/types';
+import { acceptAgreement, authenticate, createClip, endSession, onSessionExpired, restoreSession } from '../api';
+import type { Recording } from './recording';
 
-export type Preview = { id: string; uri: string; name: string };
+export type Preview = { id: string; uri: string; name: string; seconds?: number; captured?: string };
+export function hasAgreement(user: Profile) {
+  return user.agreement?.accepted === true && user.agreement.version === CONTENT_VERSION;
+}
 type Account = {
   user: Profile | null;
   previews: Preview[];
+  removedVideoId?: string;
   clips?: Record<string, Clip | 'submitting' | 'error'>;
 };
 let account: Account | undefined;
@@ -48,6 +53,16 @@ export async function openProfile(credentials: SignUp | SignIn) {
   publish({ user, previews: [] });
 }
 
+export async function agree() {
+  const current = account?.user;
+  if (!current) throw new Error('Please sign in again.');
+  const user = await acceptAgreement({ accepted: true, version: CONTENT_VERSION });
+  if (!user || !account || account.user !== current || current.id !== user.id || !hasAgreement(user)) {
+    throw new Error('Couldn’t confirm acceptance. Please sign in again.');
+  }
+  publish({ ...account, user });
+}
+
 export async function signOut() {
   await endSession();
   if (Platform.OS === 'web') {
@@ -57,10 +72,19 @@ export async function signOut() {
 }
 
 // Mock requests return static fixtures. Keep selected originals local to this session.
-export function addPreview(name: string, uri: string) {
-  const video = { id: String(Date.now()), name, uri };
+export function addPreview(name: string, uri: string, { seconds, captured }: Recording) {
+  const video = { id: String(Date.now()), name, uri, seconds, captured };
   if (account?.user) publish({ ...account, previews: [video, ...account.previews] });
   return video.id;
+}
+
+export function forgetMedia(id: string, clip: boolean) {
+  if (!account?.user) return;
+  const preview = account.previews.find(p => p.id === id);
+  if (preview && Platform.OS === 'web') URL.revokeObjectURL(preview.uri);
+  const clips = Object.fromEntries(Object.entries(account.clips ?? {}).filter(([, clip]) =>
+    typeof clip === 'string' || clip.id !== id));
+  publish({ ...account, removedVideoId: clip ? account.removedVideoId : id, clips, previews: account.previews.filter(p => p.id !== id) });
 }
 
 // Keep each render with the active profile when the user leaves Replay.
@@ -68,15 +92,15 @@ export function saveClip(songPlayId: string, clip: Clip | 'submitting' | 'error'
   if (account?.user) publish({ ...account, clips: { ...account.clips, [songPlayId]: clip } });
 }
 
-export async function startClip(songPlayId: string) {
+export async function startClip(songPlayId: string, key = songPlayId, edit?: ClipEdit) {
   const user = account?.user;
-  const previous = account?.clips?.[songPlayId];
+  const previous = account?.clips?.[key];
   if (!user || previous === 'submitting' || (typeof previous === 'object' && previous.status === 'rendering')) return;
-  saveClip(songPlayId, 'submitting');
+  saveClip(key, 'submitting');
   try {
-    const clip = await createClip(songPlayId);
-    if (account?.user === user) saveClip(songPlayId, clip);
+    const clip = await createClip(songPlayId, edit);
+    if (account?.user === user) saveClip(key, clip);
   } catch {
-    if (account?.user === user) saveClip(songPlayId, 'error');
+    if (account?.user === user) saveClip(key, 'error');
   }
 }

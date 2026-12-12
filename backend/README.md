@@ -30,3 +30,11 @@ SEED_PASSWORD=festival2026 python3 seed.py <folder> <username>
 - Web app: http://localhost:8081, sign in as `demo` / `festival2026` (or ana, mihai, ioana, radu, elena, tudor).
 - The map opens on `DEMO_TIME` (default 2026-07-11 00:30, the E85 set); missions use the same moment (`DEMO_NOW`).
 - `seed.py` reads the password from `SEED_PASSWORD`, otherwise it asks.
+
+## Profile and content permissions
+
+Migration `0005` leaves existing accounts without an agreement. Sign in and review the current version under Profile settings before uploading with `seed.py`. A contributor must explicitly accept before their recordings can be used in new exports. Never backfill permissions. For a version change, archive the previous wording, publish the reviewed terms and update `CONTENT_VERSION` in the contract and API together. Keep earlier acceptance rows.
+
+The rights request queue is manual. Authorized operators should monitor unresolved entries in `rights_requests` ordered by `requested_at`, verify the requester before disclosing or changing anything and use the account email for follow-up. There is no automated notification or fulfillment service. A request alone never deletes an account.
+
+**Before production**, obtain professional review of the draft agreement, terms and privacy notice. Review music copyright, performer and bystander rights, minors, attribution, authorized audiences, permitted sharing, geographic scope, license duration, deletion, retention, backups and previously distributed collaborative clips. Confirm controller details, legal bases, contacts, rights handling, retention periods and vendor disclosures. The content license does not grant blanket GDPR consent. Review access controls for the existing public replay and organizer routes before handling real festival media.

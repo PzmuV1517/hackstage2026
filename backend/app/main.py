@@ -3,8 +3,9 @@ import os
 import shutil
 import tempfile
 from datetime import datetime, timedelta
+from typing import Literal
 
-from fastapi import BackgroundTasks, Depends, FastAPI, Form, HTTPException, Query, Request, UploadFile
+from fastapi import BackgroundTasks, Depends, FastAPI, Form, HTTPException, Query, Request, Response, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -13,11 +14,12 @@ from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app import auth, storage
-from app.db import one, q
+from app.db import one, pool, q
 from app.festival import FESTIVAL, PERFORMANCES, SONG_PLAYS, SONGS_DIR, song_play
 from app.pipeline.filter import get_prompt, set_prompt
 from app.pipeline.missions import missions_for_user
-from app.pipeline.run import process_clip, process_video
+from app.pipeline.clips import resolve_shots
+from app.pipeline.run import clip_sources, process_clip, process_video
 
 app = FastAPI(title="hackstage2026 API")
 origins = [s.strip() for s in os.getenv("CORS_ORIGINS", "").split(",") if s.strip() not in ("", "*")]
@@ -70,11 +72,61 @@ def get_user(id: str):
     return user_out(need(one("SELECT id, username, created_at FROM users WHERE id = %s", id)))
 
 
+def contribution(row, song_ids):
+    if row["status"] not in ("accepted", "ready"):
+        return None
+    if row["festival_start"]:
+        return {"name": row["festival_name"], "startsAt": row["festival_start"]}
+    # Older uploads have no edition snapshot. Only infer one from known song plays.
+    if any(song_id in SONG_PLAYS for song_id in song_ids):
+        return {"name": FESTIVAL["name"], "startsAt": datetime.fromisoformat(FESTIVAL["startsAt"])}
+    return None
+
+
 @app.get("/api/users/{id}/videos")
-def user_videos(id: str, user=Depends(auth.current_user)):
+def user_videos(id: str, response: Response, user=Depends(auth.current_user)):
     if user["id"] != id:
         raise HTTPException(403, "You can only view your own upload history.")
-    return {"items": [video_out(r) for r in q(VIDEO_SQL + " WHERE v.user_id = %s ORDER BY v.uploaded_at DESC", id)]}
+    response.headers["Cache-Control"] = "no-store"
+    rows = q(VIDEO_SQL + " WHERE v.user_id = %s ORDER BY v.uploaded_at DESC", id)
+    return {"items": [video_out(r) | {"festival": contribution(r, (s["songPlayId"] for s in r["segments"]))} for r in rows]}
+
+
+@app.get("/api/users/{id}/clips")
+def user_clips(id: str, response: Response, user=Depends(auth.current_user)):
+    if user["id"] != id:
+        raise HTTPException(403, "You can only view your own clips.")
+    response.headers["Cache-Control"] = "no-store"
+    rows = q("SELECT * FROM clips WHERE user_id = %s ORDER BY created_at DESC NULLS LAST", id)
+    return {"items": [clip_out(r) | {"createdAt": r["created_at"], "durationS": r["duration_s"],
+                       "sourceCount": r["source_count"], "thumbnailUrl": storage.url(r["thumb_key"]),
+                       "festival": contribution(r, [r["song_play_id"]])} for r in rows]}
+
+
+def remove_media(table: Literal["videos", "clips"], id, user):
+    # Only server-selected tables and stored object keys. Deletes are safe to retry.
+    with pool.connection() as conn, conn.transaction():
+        row = need(conn.execute(f"SELECT * FROM {table} WHERE id = %s AND user_id = %s FOR UPDATE",
+                                (id, user["id"])).fetchone())
+        if row["status"] in ("processing", "rendering"):
+            raise HTTPException(409, "Wait until processing finishes before deleting this item.")
+        try:
+            for key in (row["thumb_key"], row.get("preview_key"), row["storage_key"]):
+                if key:
+                    storage.delete(key)
+        except Exception:
+            raise HTTPException(502, "Couldn’t remove all media. Please retry deletion.") from None
+        conn.execute(f"DELETE FROM {table} WHERE id = %s", (id,))
+
+
+@app.delete("/api/videos/{id}", status_code=204)
+def remove_video(id: str, user=Depends(auth.current_user)):
+    remove_media("videos", id, user)
+
+
+@app.delete("/api/clips/{id}", status_code=204)
+def remove_clip(id: str, user=Depends(auth.current_user)):
+    remove_media("clips", id, user)
 
 
 # --- festival ---
@@ -111,7 +163,7 @@ def activity(start: datetime = Query(alias="from"), to: datetime = Query(), buck
 # --- videos ---
 
 @app.post("/api/videos", status_code=202)
-def upload_video(bg: BackgroundTasks, file: UploadFile, missionId: str | None = Form(None), user=Depends(auth.current_user)):
+def upload_video(bg: BackgroundTasks, file: UploadFile, missionId: str | None = Form(None), user=Depends(auth.content_user)):
     if missionId and len(missionId) > 100:
         raise HTTPException(400, "missionId too long")
     if not (file.content_type or "").startswith("video/"):
@@ -122,7 +174,8 @@ def upload_video(bg: BackgroundTasks, file: UploadFile, missionId: str | None = 
     if os.path.getsize(tmp.name) > MAX_UPLOAD:
         os.unlink(tmp.name)
         raise HTTPException(413, "file too large")
-    v = one("INSERT INTO videos (user_id, storage_key, mission_id) VALUES (%s, '', %s) RETURNING id", user["id"], missionId)
+    v = one("""INSERT INTO videos (user_id, storage_key, mission_id, festival_name, festival_start)
+               VALUES (%s, '', %s, %s, %s) RETURNING id""", user["id"], missionId, FESTIVAL["name"], FESTIVAL["startsAt"])
     key = f"videos/{v['id']}{ext}"
     try:
         storage.put(tmp.name, key)
@@ -183,8 +236,21 @@ def missions(userId: str = ""):
     return {"items": missions_for_user(userId, FESTIVAL, PERFORMANCES, videos)}
 
 
+class Shot(BaseModel):
+    videoId: str = Field(min_length=1, max_length=100)
+    songStartS: float = Field(ge=0, allow_inf_nan=False)
+    durationS: float = Field(ge=0.25, le=120, allow_inf_nan=False)
+
+
+class ClipEdit(BaseModel):
+    shots: list[Shot] = Field(min_length=1, max_length=24)
+    aspectRatio: Literal["original", "9:16", "16:9", "1:1"]
+    watermark: bool
+
+
 class NewClip(BaseModel):
     songPlayId: str
+    edit: ClipEdit | None = None
 
 
 def clip_out(r):
@@ -192,10 +258,16 @@ def clip_out(r):
 
 
 @app.post("/api/clips", status_code=202)
-def create_clip(bg: BackgroundTasks, body: NewClip, user=Depends(auth.current_user)):
-    need(song_play(body.songPlayId), "unknown songPlayId")
-    c = one("INSERT INTO clips (user_id, song_play_id) VALUES (%s, %s) RETURNING *", user["id"], body.songPlayId)
-    bg.add_task(process_clip, c["id"], body.songPlayId)
+def create_clip(bg: BackgroundTasks, body: NewClip, user=Depends(auth.content_user)):
+    song = need(song_play(body.songPlayId), "unknown songPlayId")
+    if body.edit:
+        try:
+            resolve_shots(body.edit.shots, clip_sources(body.songPlayId), song["durationS"])
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from None
+    c = one("""INSERT INTO clips (user_id, song_play_id, festival_name, festival_start)
+               VALUES (%s, %s, %s, %s) RETURNING *""", user["id"], body.songPlayId, FESTIVAL["name"], FESTIVAL["startsAt"])
+    bg.add_task(process_clip, c["id"], body.songPlayId, body.edit)
     return clip_out(c)
 
 

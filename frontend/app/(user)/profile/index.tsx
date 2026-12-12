@@ -1,84 +1,67 @@
-import { useCallback, useState } from 'react';
-import { ActivityIndicator, Image, View } from 'react-native';
-import { router, useIsFocused } from 'expo-router';
-import { ArrowUpFromLine, CalendarDays, ChevronDown, ChevronUp, Film, LogOut, Mail } from 'lucide-react-native';
-import { getUserVideos, USE_MOCKS } from '../../../src/api';
-import { Button, Label, Pending } from '../../../src/components/UI';
-import { useResource } from '../../../src/hooks/useResource';
-import { signOut, useAccount } from '../../../src/player/account';
-import { DemoVideos } from '../../../src/player/DemoVideos';
+import { useEffect, useState } from 'react';
+import { ActivityIndicator } from 'react-native';
+import { useIsFocused } from 'expo-router';
+import { Settings2 } from 'lucide-react-native';
+import type { LibraryClip, LibraryVideo, Profile } from '../../../../contract/types';
+import { getUserClips, getUserVideos, USE_MOCKS } from '../../../src/api';
+import { Press } from '../../../src/components/AnimatedTabs';
+import { useAccount, type Preview } from '../../../src/player/account';
+import { AccountSettings } from '../../../src/player/AccountSettings';
+import { AgreementPrompt } from '../../../src/player/Agreement';
+import { Moments } from '../../../src/player/Moments';
+import { ProfileCard } from '../../../src/player/ProfileCard';
 import { ProfileForm } from '../../../src/player/ProfileForm';
-import { Action, Screen } from '../../../src/player/Screen';
-import { VideoStatus } from '../../../src/player/VideoStatus';
-import { color, radius, space, ui } from '../../../src/theme';
-import { clock, date } from '../../../src/utils/time';
+import { Screen } from '../../../src/player/Screen';
+import { color, ui } from '../../../src/theme';
 
-function UploadHistory({ userId }: { userId: string }) {
-  const result = useResource(useCallback(() => getUserVideos(userId), [userId]));
-  if (!result.data) return <Pending {...result} />;
-  if (!result.data.items.length) return <Label style={ui.small}>Your first upload will appear here.</Label>;
-  return <>{result.data.items.map(video => <View key={video.id} style={[ui.panel, { padding: space.lg }]}>
-    <View style={ui.row}>
-      {video.thumbnailUrl ? <Image source={{ uri: video.thumbnailUrl }}
-        style={{ width: 70, height: 48, borderRadius: radius.sm, backgroundColor: color.raised }} /> :
-        <Film size={22} color={color.secondary} />}
-      <Label>Uploaded {date(video.uploadedAt)} · {clock(video.uploadedAt)}</Label>
-    </View>
-    <VideoStatus video={video} />
-  </View>)}</>;
+type Library = { videos: LibraryVideo[]; clips: LibraryClip[] };
+
+function Hub({ user, previews }: { user: Profile; previews: Preview[] }) {
+  const [sheet, show] = useState<'settings' | 'agreement'>();
+  const [attempt, retry] = useState(0);
+  const [error, setError] = useState('');
+  const [library, setLibrary] = useState<Library | undefined>(USE_MOCKS ? { videos: [], clips: [] } : undefined);
+  useEffect(() => {
+    if (USE_MOCKS) return;
+    let active = true;
+    let timer: ReturnType<typeof setTimeout>;
+    setError('');
+    async function load() {
+      try {
+        const [videos, clips] = await Promise.all([getUserVideos(user.id), getUserClips(user.id)]);
+        if (!active) return;
+        setLibrary({ videos: videos.items, clips: clips.items });
+        if (videos.items.some(v => v.status === 'processing') || clips.items.some(c => c.status === 'rendering')) {
+          timer = setTimeout(load, 3000);
+        }
+      } catch (e) {
+        if (active) setError(e instanceof Error ? e.message : 'Couldn’t load your moments.');
+      }
+    }
+    void load();
+    return () => { active = false; clearTimeout(timer); };
+  }, [user.id, attempt]);
+
+  const ready = library?.clips.filter(c => c.status === 'ready' && c.url);
+  const editions = new Set([...(library?.videos ?? []), ...(ready ?? [])]
+    .flatMap(({ festival }) => festival ? [festival.name + '|' + Date.parse(festival.startsAt)] : []));
+  return <Screen title="Profile" action={<Press accessibilityLabel="Account settings" onPress={() => show('settings')}
+    style={[ui.control, { backgroundColor: color.surface, borderColor: color.border, borderWidth: 1 }]}>
+    <Settings2 color={color.text} size={21} />
+  </Press>}>
+    <ProfileCard user={user} counts={library && ready && !error ? [library.videos.length, ready.length, editions.size] : undefined} />
+    <Moments videos={USE_MOCKS ? previews : library?.videos} clips={ready} error={error}
+      rendering={!!library?.clips.some(c => c.status === 'rendering')} refresh={() => retry(n => n + 1)} />
+    {sheet === 'settings' && <AccountSettings user={user} close={() => show(undefined)} review={() => show('agreement')} />}
+    {sheet === 'agreement' && <AgreementPrompt close={() => show('settings')} />}
+  </Screen>;
 }
 
-export default function Profile() {
+export default function ProfilePage() {
   const account = useAccount();
   const focused = useIsFocused();
-  const [error, setError] = useState('');
-  const [details, setDetails] = useState(false);
-  const [leaving, setLeaving] = useState(false);
+  if (!focused) return null;
   if (!account) return <Screen title="Profile"><ActivityIndicator color={color.accent} accessibilityLabel="Loading profile" /></Screen>;
   if (!account.user) return <Screen title="Profile"><ProfileForm /></Screen>;
-  const { user, previews } = account;
-  const initials = user.name.split(/\s+/).slice(0, 2).map(word => Array.from(word)[0]).join('').toUpperCase();
-  async function leave() {
-    setLeaving(true);
-    setError('');
-    setDetails(false);
-    try { await signOut(); }
-    catch { setError('Couldn’t sign out. Check your connection and try again.'); }
-    finally { setLeaving(false); }
-  }
-  return <Screen title="Profile" action={<Button accessibilityLabel="Sign out" style={ui.row}
-    disabled={leaving} onPress={leave}>
-    <LogOut size={18} color={color.secondary} /><Label style={ui.small}>Sign out</Label>
-  </Button>}>
-    <View style={ui.panel}>
-      <View style={[ui.row, { gap: space.lg }]}>
-        <View style={[ui.center, { width: 64, height: 64, borderRadius: 32, backgroundColor: color.accent }]}>
-          <Label style={[ui.heading, { color: color.bg, fontSize: 24 }]}>{initials}</Label>
-        </View>
-        <View style={{ flex: 1, gap: space.xs }}>
-          <Label style={ui.heading}>{user.name}</Label>
-          <Label style={{ color: color.secondary }}>@{user.username}</Label>
-        </View>
-      </View>
-      <View style={ui.line}>
-        <Button style={ui.between} onPress={() => setDetails(!details)} accessibilityState={{ expanded: details }}>
-          <Label>Account details</Label>
-          {details ? <ChevronUp size={18} color={color.secondary} /> : <ChevronDown size={18} color={color.secondary} />}
-        </Button>
-        {details && <View style={{ gap: space.md, paddingVertical: space.sm }}>
-          <View style={ui.row}><Mail size={18} color={color.secondary} />
-            <Label style={{ flex: 1 }}>{user.email}</Label></View>
-          <View style={ui.row}><CalendarDays size={18} color={color.secondary} />
-            <Label>Birthday · {user.birthday.split('-').reverse().join('/')}</Label></View>
-        </View>}
-      </View>
-      <Action icon={ArrowUpFromLine} label="Upload video" onPress={() => router.navigate('/upload')} />
-    </View>
-    {!!error && <Label accessibilityRole="alert">{error}</Label>}
-    <Label style={ui.heading}>Your videos</Label>
-    {USE_MOCKS ? <>
-      <Label style={ui.small}>Demo videos are available until you sign out or reload.</Label>
-      <DemoVideos videos={previews} />
-    </> : focused && <UploadHistory key={user.id} userId={user.id} />}
-  </Screen>;
+  return <Hub key={account.user.id} user={account.user} previews={account.previews} />;
 }
