@@ -2,10 +2,9 @@
 
 Video audio and studio tracks become chroma sequences (12 pitch classes per frame): robust to crowd noise,
 phone EQ and live vs studio timbre. Overlapping windows of the video vote for one offset per candidate song
-(songs playing around capturedAt); windows that agree with the winning offset merge into segments.
+(every song with a studio track; the recording time is not used); windows that agree with the winning offset merge into segments.
 """
 import subprocess
-from datetime import timedelta
 from functools import lru_cache
 
 import numpy as np
@@ -16,7 +15,6 @@ SR = 11025
 HOP = 512  # ~46 ms per frame
 FPS = SR / HOP
 WINDOW_S = 4.0
-SLACK = timedelta(minutes=10)  # setlist times are estimates
 MIN_Z = 5.0  # how far the winning offset's average vote must stand above all other offsets
 MIN_SCORE = 0.5  # a window counts as synced if its similarity at the winning offset reaches this
 MIN_VOTES = 3  # offsets backed by fewer windows are ignored (edge effects)
@@ -112,13 +110,11 @@ def match(video, songs):
 
 
 def sync_segments(path, captured_at):
-    """-> list of {"songPlayId", "songStartS", "videoStartS", "durationS"}; only properly synced parts."""
-    audio = load_audio(path)
-    end = captured_at + timedelta(seconds=len(audio) / SR)
-    candidates = {id: song_chroma(sp["audioPath"]) for id, sp in SONG_PLAYS.items()
-                  if sp["audioPath"].exists()
-                  and sp["startsAtDt"] - SLACK <= end and captured_at <= sp["startsAtDt"] + timedelta(seconds=sp["durationS"]) + SLACK}
-    return match(chroma(audio), candidates) if candidates else []
+    """-> list of {"songPlayId", "songStartS", "videoStartS", "durationS"}; only properly synced parts.
+    Sound only: every song with a studio track is a candidate, the recording time is not used."""
+    # ponytail: matches against the whole library; pre-filter by captured_at (setlist time +- SLACK) once there are hundreds of tracks
+    candidates = {id: song_chroma(sp["audioPath"]) for id, sp in SONG_PLAYS.items() if sp["audioPath"].exists()}
+    return match(chroma(load_audio(path)), candidates) if candidates else []
 
 
 if __name__ == "__main__":  # self-check: python3 -m app.pipeline.sync (from backend/)
