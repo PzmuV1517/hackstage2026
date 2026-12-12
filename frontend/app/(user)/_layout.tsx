@@ -7,6 +7,8 @@ export default function UserLayout() {
     tabBar={props => <UserNavigation {...props} />}>
     <Tabs.Screen name="map/index" />
     <Tabs.Screen name="missions/index" />
-    {/* Register upload, replay, clips and profile here as FE2 adds their routes. */}
+    <Tabs.Screen name="upload/index" />
+    <Tabs.Screen name="replay/index" />
+    <Tabs.Screen name="profile/index" />
   </Tabs>;
 }
