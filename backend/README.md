@@ -13,6 +13,7 @@ docker compose logs -f api
 - On the web, serve the app and API on the same site, and include the app's exact origin in `CORS_ORIGINS`. The default allows localhost and 127.0.0.1 on port 8081. Use HTTPS for deployed URLs.
 - Username-only accounts keep their existing videos and usernames. They have no verified credentials. Create a new profile with an unused username to sign in. The upload helper `seed.py` prompts for an existing account's password.
 - Testing from a phone: `cp .env.example .env`, set `S3_PUBLIC_ENDPOINT` and `PUBLIC_API_URL` to your laptop IP.
+- Video classifier: not started by docker compose. Run `vision/api.py` next to the API and set `VISION_URL` (and `VISION_URL_PUBLIC` for the organizer debug page) in `.env`. See `vision/README.md`. Without `VISION_URL`, every upload passes the filter with no tags.
 - Hosted DB: set `DATABASE_URL` in `.env`. The API runs `alembic upgrade head` on every start.
 - **Changing the database:** `docker compose exec api alembic revision -m "what changed"`, write the SQL in the new file under `migrations/versions/`, restart the API. Never edit a migration that is already on `main`.
 - Studio tracks: put `<songPlayId>.mp3` in `data/songs/` (not in git).
@@ -27,6 +28,7 @@ docker compose up -d --build          # db, SeaweedFS, API :8000 and the Expo we
 SEED_PASSWORD=festival2026 python3 seed.py <folder> <username>
 ```
 
+- Classifier: start `vision/api.py` before uploading (see `vision/README.md`), or leave `VISION_URL` unset to skip it.
 - Web app: http://localhost:8081, sign in as `demo` / `festival2026` (or ana, mihai, ioana, radu, elena, tudor).
 - The map opens on `DEMO_TIME` (default 2026-07-11 00:30, the E85 set); missions use the same moment (`DEMO_NOW`).
 - `seed.py` reads the password from `SEED_PASSWORD`, otherwise it asks.
