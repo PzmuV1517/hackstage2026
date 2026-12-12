@@ -27,6 +27,7 @@ services:
       S3_PUBLIC_ENDPOINT: ${S3_PUBLIC_ENDPOINT:-http://localhost:8333}
       PUBLIC_API_URL: ${PUBLIC_API_URL:-http://localhost:8000}
       DEMO_NOW: ${DEMO_NOW-2026-07-11T00:30:00+03:00}  # replay the festival clock for missions; set empty for real time
+      DEMO_FAKE_CHALLENGES: ${DEMO_FAKE_CHALLENGES-trenta}  # demo: these pass after a short "checking", without TikTok or the VLM
       DEMO_CLOCK: ${DEMO_CLOCK-frozen}  # frozen: missions and the map stay on DEMO_NOW; empty: the clock runs from the API start
     volumes: [.:/app]
     depends_on:
