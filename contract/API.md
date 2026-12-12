@@ -80,7 +80,7 @@ POST /api/videos ──► processing ──► accepted
 | `outside_festival` | GPS/time is outside the festival area or dates |
 | `not_festival` | The filter thinks it's not festival footage |
 | `unusable` | Festival footage, but too dark, blurry or blocked to use |
-| `no_song_match` | Couldn't sync it to any song in the setlist |
+| `no_song_match` | No longer used: videos without a song match are accepted (no segments: map and Replay, no multicam) |
 | `duplicate` | Already uploaded |
 | `moderated` | Rejected by an organizer |
 | `processing_failed` | Something crashed on our side. The user can try uploading again |
