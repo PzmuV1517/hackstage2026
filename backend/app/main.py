@@ -1,0 +1,240 @@
+"""All routes from contract/API.md. Owner: BE1."""
+import os
+import shutil
+import tempfile
+from datetime import datetime, timedelta
+
+from fastapi import BackgroundTasks, FastAPI, Form, Header, HTTPException, Query, Request, UploadFile
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from app import storage
+from app.db import one, q
+from app.festival import FESTIVAL, PERFORMANCES, SONG_PLAYS, SONGS_DIR, song_play
+from app.pipeline.run import process_clip, process_video
+
+app = FastAPI(title="hackstage2026 API")
+app.add_middleware(CORSMiddleware, allow_origins=os.environ.get("CORS_ORIGINS", "*").split(","), allow_methods=["*"], allow_headers=["*"])
+app.mount("/media/songs", StaticFiles(directory=SONGS_DIR), name="songs")
+MAX_UPLOAD = 1024**3  # 1 GiB
+
+
+@app.exception_handler(StarletteHTTPException)
+def http_error(_: Request, e: StarletteHTTPException):
+    return JSONResponse({"error": str(e.detail)}, e.status_code)
+
+
+@app.exception_handler(RequestValidationError)
+def validation_error(_: Request, e: RequestValidationError):
+    return JSONResponse({"error": "; ".join(f"{'.'.join(map(str, x['loc']))}: {x['msg']}" for x in e.errors())}, 422)
+
+
+def need(row, what="not found"):
+    if not row:
+        raise HTTPException(404, what)
+    return row
+
+
+def user_from(header):
+    # TODO(auth): X-User-Id is trust-me identity, replace with real auth (see ORGANIZATION.md TODO)
+    return need(one("SELECT id FROM users WHERE id = %s", header), "unknown X-User-Id")["id"]
+
+
+VIDEO_SQL = """SELECT v.*, u.username, COALESCE((SELECT json_agg(json_build_object('songPlayId', s.song_play_id, 'songStartS', s.song_start_s,
+    'videoStartS', s.video_start_s, 'durationS', s.duration_s) ORDER BY s.song_start_s) FROM segments s WHERE s.video_id = v.id), '[]') AS segments
+    FROM videos v JOIN users u ON u.id = v.user_id"""
+
+
+def video_out(r):
+    return {
+        "id": r["id"], "userId": r["user_id"], "username": r["username"], "status": r["status"], "rejectReason": r["reject_reason"],
+        "uploadedAt": r["uploaded_at"], "capturedAt": r["captured_at"], "durationS": r["duration_s"],
+        "url": storage.url(r["storage_key"]), "thumbnailUrl": storage.url(r["thumb_key"]),
+        "location": r["x"] is not None and {"x": r["x"], "y": r["y"], "source": r["location_source"]} or None,
+        "segments": r["segments"], "missionId": r["mission_id"],
+    }
+
+
+def user_out(r):
+    return {"id": r["id"], "username": r["username"], "createdAt": r["created_at"]}
+
+
+# --- users ---
+
+class NewUser(BaseModel):
+    username: str = Field(min_length=1, max_length=32, pattern=r"^[\w.\-]+$")
+
+
+@app.post("/api/users", status_code=201)
+def create_user(body: NewUser):
+    if r := one("INSERT INTO users (username) VALUES (%s) ON CONFLICT DO NOTHING RETURNING *", body.username):
+        return user_out(r)
+    return JSONResponse(jsonable_encoder(user_out(one("SELECT * FROM users WHERE username = %s", body.username))), 200)
+
+
+@app.get("/api/users/{id}")
+def get_user(id: str):
+    return user_out(need(one("SELECT * FROM users WHERE id = %s", id)))
+
+
+@app.get("/api/users/{id}/videos")
+def user_videos(id: str):
+    return {"items": [video_out(r) for r in q(VIDEO_SQL + " WHERE v.user_id = %s ORDER BY v.uploaded_at DESC", id)]}
+
+
+# --- festival ---
+
+@app.get("/api/festival")
+def festival():
+    return FESTIVAL
+
+
+@app.get("/api/performances")
+def performances():
+    return {"items": PERFORMANCES}
+
+
+@app.get("/api/map")
+def map_snapshot(at: datetime, windowS: float = 300):
+    half = timedelta(seconds=windowS / 2)
+    rows = q("""SELECT v.id, v.x, v.y, v.thumb_key, (SELECT s.song_play_id FROM segments s WHERE s.video_id = v.id ORDER BY s.song_start_s LIMIT 1) AS sp
+                FROM videos v WHERE v.status = 'accepted' AND v.x IS NOT NULL AND v.captured_at BETWEEN %s AND %s""", at - half, at + half)
+    return {"at": at, "windowS": windowS,
+            "videos": [{"videoId": r["id"], "x": r["x"], "y": r["y"], "thumbnailUrl": storage.url(r["thumb_key"]), "songPlayId": r["sp"]} for r in rows]}
+
+
+@app.get("/api/activity")
+def activity(start: datetime = Query(alias="from"), to: datetime = Query(), bucketS: int = 60):
+    if bucketS < 1 or (to - start).total_seconds() / bucketS > 5000:
+        raise HTTPException(400, "bucketS too small for this range")
+    rows = q("""SELECT b AS at, count(v.id)::int AS count FROM generate_series(%s::timestamptz, %s::timestamptz, make_interval(secs => %s)) b
+                LEFT JOIN videos v ON v.status = 'accepted' AND v.captured_at >= b AND v.captured_at < b + make_interval(secs => %s)
+                GROUP BY b ORDER BY b""", start, to, bucketS, bucketS)
+    return {"items": rows}
+
+
+# --- videos ---
+
+@app.post("/api/videos", status_code=202)
+def upload_video(bg: BackgroundTasks, file: UploadFile, missionId: str | None = Form(None), x_user_id: str = Header()):
+    user = user_from(x_user_id)
+    if missionId:
+        need(one("SELECT 1 FROM missions WHERE id = %s", missionId), "unknown missionId")
+    if not (file.content_type or "").startswith("video/"):
+        raise HTTPException(415, "file must be a video")
+    ext = os.path.splitext(file.filename or "")[1].lower() or ".mp4"
+    with tempfile.NamedTemporaryFile(suffix=ext, delete=False) as tmp:
+        shutil.copyfileobj(file.file, tmp)  # original bytes, untouched: metadata must survive
+    if os.path.getsize(tmp.name) > MAX_UPLOAD:
+        os.unlink(tmp.name)
+        raise HTTPException(413, "file too large")
+    v = one("INSERT INTO videos (user_id, storage_key, mission_id) VALUES (%s, '', %s) RETURNING id", user, missionId)
+    key = f"videos/{v['id']}{ext}"
+    try:
+        storage.put(tmp.name, key)
+    except Exception:
+        q("DELETE FROM videos WHERE id = %s", v["id"])
+        os.unlink(tmp.name)
+        raise HTTPException(502, "storage unavailable, try again")
+    q("UPDATE videos SET storage_key = %s WHERE id = %s", key, v["id"])
+    bg.add_task(process_video, v["id"], tmp.name)
+    return video_out(one(VIDEO_SQL + " WHERE v.id = %s", v["id"]))
+
+
+@app.get("/api/videos/{id}")
+def get_video(id: str):
+    return video_out(need(one(VIDEO_SQL + " WHERE v.id = %s", id)))
+
+
+@app.get("/api/videos")
+def list_videos(status: str | None = None, songPlayId: str | None = None, limit: int = 50):
+    # TODO(auth): organizer only
+    rows = q(VIDEO_SQL + """ WHERE (%s::text IS NULL OR v.status = %s)
+             AND (%s::text IS NULL OR EXISTS (SELECT 1 FROM segments s WHERE s.video_id = v.id AND s.song_play_id = %s))
+             ORDER BY v.uploaded_at DESC LIMIT %s""", status, status, songPlayId, songPlayId, min(limit, 500))
+    return {"items": [video_out(r) for r in rows]}
+
+
+class Moderation(BaseModel):
+    status: str = Field(pattern="^(accepted|rejected)$")
+
+
+@app.patch("/api/videos/{id}")
+def moderate_video(id: str, body: Moderation):
+    # TODO(auth): organizer only
+    reason = None if body.status == "accepted" else "moderated"
+    need(one("UPDATE videos SET status = %s, reject_reason = %s WHERE id = %s RETURNING id", body.status, reason, id))
+    return get_video(id)
+
+
+# --- multicam, missions, clips ---
+
+@app.get("/api/song-plays/{id}/multicam")
+def multicam(id: str):
+    sp = need(song_play(id))
+    rows = q("""SELECT v.id, u.username, v.storage_key, v.x, v.y, s.song_start_s, s.video_start_s, s.duration_s
+                FROM segments s JOIN videos v ON v.id = s.video_id JOIN users u ON u.id = v.user_id
+                WHERE s.song_play_id = %s AND v.status = 'accepted' ORDER BY s.song_start_s""", id)
+    return {"songPlay": sp, "cameras": [
+        {"videoId": r["id"], "username": r["username"], "url": storage.url(r["storage_key"]), "x": r["x"], "y": r["y"],
+         "songStartS": r["song_start_s"], "videoStartS": r["video_start_s"], "durationS": r["duration_s"]} for r in rows]}
+
+
+@app.get("/api/missions")
+def missions(userId: str | None = None):
+    rows = q("""SELECT m.*, EXISTS (SELECT 1 FROM videos v WHERE v.mission_id = m.id AND v.user_id = %s AND v.status = 'accepted') AS completed
+                FROM missions m ORDER BY m.starts_at""", userId)
+    return {"items": [{"id": r["id"], "title": r["title"], "x": r["x"], "y": r["y"], "radius": r["radius"],
+                       "startsAt": r["starts_at"], "endsAt": r["ends_at"], "completed": r["completed"]} for r in rows]}
+
+
+class NewClip(BaseModel):
+    songPlayId: str
+
+
+def clip_out(r):
+    return {"id": r["id"], "songPlayId": r["song_play_id"], "status": r["status"], "url": storage.url(r["storage_key"])}
+
+
+@app.post("/api/clips", status_code=202)
+def create_clip(bg: BackgroundTasks, body: NewClip, x_user_id: str = Header()):
+    user = user_from(x_user_id)
+    need(song_play(body.songPlayId), "unknown songPlayId")
+    c = one("INSERT INTO clips (user_id, song_play_id) VALUES (%s, %s) RETURNING *", user, body.songPlayId)
+    bg.add_task(process_clip, c["id"], body.songPlayId)
+    return clip_out(c)
+
+
+@app.get("/api/clips/{id}")
+def get_clip(id: str):
+    return clip_out(need(one("SELECT * FROM clips WHERE id = %s", id)))
+
+
+# --- organizer ---
+
+@app.get("/api/dashboard")
+def dashboard():
+    # TODO(auth): organizer only
+    counts = one("""SELECT count(*)::int AS total, count(*) FILTER (WHERE status = 'processing')::int AS processing,
+                    count(*) FILTER (WHERE status = 'accepted')::int AS accepted, count(*) FILTER (WHERE status = 'rejected')::int AS rejected,
+                    count(*) FILTER (WHERE status = 'accepted' AND location_source = 'metadata')::int AS metadata,
+                    count(*) FILTER (WHERE status = 'accepted' AND location_source = 'apriltag')::int AS apriltag FROM videos""")
+    reasons = {r: 0 for r in ("missing_metadata", "outside_festival", "not_festival", "no_song_match", "duplicate", "moderated")}
+    reasons |= {r["reject_reason"]: r["n"] for r in q("SELECT reject_reason, count(*)::int AS n FROM videos WHERE status = 'rejected' GROUP BY 1")}
+    cams = {r["song_play_id"]: r["n"] for r in q("""SELECT s.song_play_id, count(DISTINCT s.video_id)::int AS n FROM segments s
+                                                    JOIN videos v ON v.id = s.video_id WHERE v.status = 'accepted' GROUP BY 1""")}
+    # ponytail: top moments = busiest minutes by accepted uploads; BE2 can swap in audio-based moments
+    top = q("""SELECT date_trunc('minute', v.captured_at) AS at, count(*)::int AS count, min(s.song_play_id) AS "songPlayId"
+               FROM videos v LEFT JOIN segments s ON s.video_id = v.id WHERE v.status = 'accepted' GROUP BY 1 ORDER BY 2 DESC LIMIT 5""")
+    return {
+        "videos": {k: counts[k] for k in ("total", "processing", "accepted", "rejected")},
+        "rejectReasons": reasons,
+        "locationSources": {"metadata": counts["metadata"], "apriltag": counts["apriltag"]},
+        "songPlays": [{"songPlayId": id, "title": sp["title"], "artist": sp["artist"], "cameras": cams.get(id, 0)} for id, sp in SONG_PLAYS.items()],
+        "topMoments": top,
+    }
