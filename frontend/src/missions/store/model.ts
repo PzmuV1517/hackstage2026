@@ -1,7 +1,7 @@
 import type { Reward, RewardStore } from '../../../../contract/types';
 
 export const points = (amount: number) => amount.toLocaleString('en-US') + ' pts';
-export const categories = { freebie: 'Freebie', perk: 'Perk', discount: 'Discount' } as const;
+export const categories = { freebie: 'Gift', perk: 'Upgrade', discount: 'Discount' } as const;
 
 const day = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'Europe/Bucharest' });
 export function period(item: { startsAt: string; endsAt: string }) {

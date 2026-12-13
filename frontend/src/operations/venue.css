@@ -196,7 +196,6 @@
   width: 64px;
   height: 7px;
   border-radius: 6px;
-  background: linear-gradient(90deg, cyan, lime, yellow, #ff3357);
 }
 .ops .venue select {
   position: absolute;

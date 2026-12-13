@@ -180,14 +180,14 @@ export function Toolbar({ panel, open, layers, toggle, opacity, changeOpacity, z
   </>;
 }
 
-export const palette = ['#38daca', '#65ee58', '#f5fa21', '#ff912e', '#ff3850'];
 export function Legend({ at, windowS }: { at: string; windowS: number }) {
+  const { palette } = heatmap;
   const time = (side: number) => festivalTime(Date.parse(at) + side * windowS * 500, at).slice(11, 19);
   return <View style={[ui.row, { gap: 5 }]} pointerEvents="none">
     <Label style={[shortText, { fontSize: 10 }]}>{heatmap.label}</Label>
     <Label style={ui.small}>−</Label>
     <Svg height={6} width={52} accessibilityLabel="Fewer to more recordings">
-      <Defs><LinearGradient id="activity">{palette.map((v, i) => <Stop key={v} offset={i / 4} stopColor={v} />)}</LinearGradient></Defs>
+      <Defs><LinearGradient id="activity">{palette.map((v, i) => <Stop key={v} offset={i / (palette.length - 1)} stopColor={v} />)}</LinearGradient></Defs>
       <Rect width={52} height={6} rx={3} fill="url(#activity)" />
     </Svg>
     <Label style={ui.small}>+</Label>

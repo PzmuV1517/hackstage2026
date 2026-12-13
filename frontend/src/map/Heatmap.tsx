@@ -2,7 +2,6 @@ import { memo, useMemo } from 'react';
 import { StyleSheet } from 'react-native';
 import Animated, { FadeIn, FadeOut, useAnimatedStyle, withTiming } from 'react-native-reanimated';
 import { H, W, heatmap, type Point } from './MapGeometry';
-import { palette } from './MapControls';
 
 // One small indexed PNG for the whole field. A stored DEFLATE block avoids
 // native modules, a canvas, and per-pixel React elements. Raw size < 64 KiB.
@@ -20,7 +19,7 @@ function indexedImage(width: number, height: number, bytes: Uint8Array) {
     output.push(...word(~crc));
   }
   chunk('IHDR', [...word(width), ...word(height), 8, 3, 0, 0, 0]);
-  const rgb = palette.map(hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)));
+  const rgb = heatmap.palette.map(hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)));
   const ramp: number[] = [];
   const alpha: number[] = [];
   for (let i = 0; i < 256; i++) {
