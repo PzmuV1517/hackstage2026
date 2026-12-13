@@ -23,7 +23,7 @@ function OrganizerGate() {
   const rewards = path === '/organizer/rewards';
   // Development demo (EXPO_PUBLIC_ORGANIZER_OPEN=1, with ORGANIZER_OPEN=1 on the API): read-only reports without signing in.
   const open = process.env.EXPO_PUBLIC_ORGANIZER_OPEN === '1' && Platform.OS === 'web'
-    && !rewards && path !== '/organizer/diagnostics' && path !== '/organizer/inference';
+    && !rewards && path !== '/organizer/diagnostics';
   if (!account.user && open) return <Workspace user={GUEST}><Slot /></Workspace>;
   if (!account.user) return <OrganizerAccess rewards={rewards} />;
   if (rewards && !data) return <Pending error={error} retry={refresh} />;
@@ -36,7 +36,7 @@ function OrganizerGate() {
     : preview || account.user.role === 'admin' || account.user.role === 'moderator';
   if (!allowed) return <OrganizerAccess key={account.user.id} username={account.user.username} rewards={rewards} />;
   const admin = account.user.role === 'admin';
-  if (!admin && path === '/organizer/inference') return <Redirect href="/organizer" />;
+  if (!admin && !open && path === '/organizer/inference') return <Redirect href="/organizer" />;
   if (Platform.OS === 'web' && (preview || account.user.role !== 'user')) {
     return <Workspace key={account.user.id} user={account.user}><Slot /></Workspace>;
   }
