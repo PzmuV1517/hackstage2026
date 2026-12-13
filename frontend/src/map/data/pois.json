@@ -1,0 +1,327 @@
+{
+  "meta": {
+    "title": "Crowdly — locații principale pe ilustrația curată",
+    "schemaVersion": 1,
+    "image": "assets/beach-please-2026-clean.png",
+    "imageWidth": 1536,
+    "imageHeight": 1024,
+    "coordinateSystem": "illustration_pixels",
+    "origin": "top-left",
+    "axes": "x-right-y-down",
+    "positionSource": "visually_placed_demo",
+    "officialPlacementVerified": false,
+    "notes": [
+      "Poziții ilustrative plasate manual pe cadrul complet 1536 × 1024 și revizuite vizual pe imaginea curățată.",
+      "Nu reprezintă coordonate GPS, poziții oficiale sau măsurători ale amplasamentului.",
+      "Integratorul verifică suprapunerea la mai multe niveluri de zoom.",
+      "officialCode reproduce o etichetă din referințe; codurile se pot repeta între categorii.",
+      "minZoomLevel: 0 = vedere generală, 1 = apropiere medie, 2 = detaliu.",
+      "Punctele pot fi pe centrul obiectului; pentru trasee folosește accesul separat definit în walkways.json."
+    ],
+    "mapId": "beach-please-2026-illustrated-demo-v1",
+    "reviewedAgainstCleanImage": true
+  },
+  "pois": [
+    {
+      "id": "stage-main",
+      "label": "Beach, Please! Stage",
+      "kind": "stage",
+      "x": 646,
+      "y": 805,
+      "officialCode": "A",
+      "minZoomLevel": 0,
+      "positionSource": "visually_placed_demo"
+    },
+    {
+      "id": "stage-essence",
+      "label": "Essence Stage",
+      "kind": "stage",
+      "x": 1348,
+      "y": 257,
+      "officialCode": "B",
+      "minZoomLevel": 0,
+      "positionSource": "visually_placed_demo"
+    },
+    {
+      "id": "stage-nibiru",
+      "label": "Nibiru Arena",
+      "kind": "stage",
+      "x": 979,
+      "y": 822,
+      "officialCode": "C",
+      "minZoomLevel": 0,
+      "positionSource": "visually_placed_demo"
+    },
+    {
+      "id": "stage-comedy",
+      "label": "The Fool Stand-up Comedy",
+      "kind": "stage",
+      "x": 1169,
+      "y": 596,
+      "officialCode": "D",
+      "minZoomLevel": 0,
+      "positionSource": "visually_placed_demo"
+    },
+    {
+      "id": "experience-hype",
+      "label": "Hype Play",
+      "kind": "experience",
+      "x": 1194,
+      "y": 755,
+      "officialCode": "E",
+      "minZoomLevel": 0,
+      "positionSource": "visually_placed_demo"
+    },
+    {
+      "id": "experience-amusement",
+      "label": "Amusement Park",
+      "kind": "experience",
+      "x": 686,
+      "y": 193,
+      "officialCode": "F",
+      "minZoomLevel": 1,
+      "positionSource": "visually_placed_demo"
+    },
+    {
+      "id": "experience-dinner-in-the-sky",
+      "label": "Dinner in the Sky",
+      "kind": "experience",
+      "x": 553,
+      "y": 360,
+      "officialCode": "G",
+      "minZoomLevel": 1,
+      "positionSource": "visually_placed_demo"
+    },
+    {
+      "id": "experience-space-theatre",
+      "label": "Nibiru Space Theatre",
+      "kind": "experience",
+      "x": 1107,
+      "y": 515,
+      "officialCode": "I",
+      "minZoomLevel": 1,
+      "positionSource": "visually_placed_demo"
+    },
+    {
+      "id": "experience-lidl-tower",
+      "label": "Lidl Tower",
+      "kind": "experience",
+      "x": 891,
+      "y": 549,
+      "officialCode": "J",
+      "minZoomLevel": 1,
+      "positionSource": "visually_placed_demo"
+    },
+    {
+      "id": "gate-nw",
+      "label": "Intrare — stânga sus",
+      "kind": "gate",
+      "x": 433,
+      "y": 162,
+      "minZoomLevel": 0,
+      "positionSource": "visually_placed_demo"
+    },
+    {
+      "id": "gate-se",
+      "label": "Intrare — dreapta jos",
+      "kind": "gate",
+      "x": 1416,
+      "y": 864,
+      "minZoomLevel": 0,
+      "positionSource": "visually_placed_demo"
+    },
+    {
+      "id": "parking-west",
+      "label": "Parcare",
+      "kind": "parking",
+      "x": 155,
+      "y": 151,
+      "minZoomLevel": 0,
+      "positionSource": "visually_placed_demo"
+    },
+    {
+      "id": "transport-bus",
+      "label": "Stație autobuze",
+      "kind": "bus",
+      "x": 276,
+      "y": 286,
+      "minZoomLevel": 0,
+      "positionSource": "visually_placed_demo"
+    },
+    {
+      "id": "transport-heliport",
+      "label": "Heliport",
+      "kind": "heliport",
+      "x": 106,
+      "y": 281,
+      "minZoomLevel": 1,
+      "positionSource": "visually_placed_demo"
+    },
+    {
+      "id": "medical-west",
+      "label": "Prim ajutor",
+      "kind": "medical",
+      "x": 458,
+      "y": 426,
+      "minZoomLevel": 0,
+      "positionSource": "visually_placed_demo"
+    },
+    {
+      "id": "vip-main",
+      "label": "VIP — scena principală",
+      "kind": "vip",
+      "x": 488,
+      "y": 599,
+      "minZoomLevel": 1,
+      "positionSource": "visually_placed_demo"
+    },
+    {
+      "id": "vip-nibiru-west",
+      "label": "VIP — Nibiru, stânga",
+      "kind": "vip",
+      "x": 881,
+      "y": 752,
+      "minZoomLevel": 2,
+      "positionSource": "visually_placed_demo"
+    },
+    {
+      "id": "vip-nibiru-east",
+      "label": "VIP — Nibiru, dreapta",
+      "kind": "vip",
+      "x": 1080,
+      "y": 752,
+      "minZoomLevel": 2,
+      "positionSource": "visually_placed_demo"
+    },
+    {
+      "id": "food-central",
+      "label": "Food court",
+      "kind": "food",
+      "x": 1035,
+      "y": 408,
+      "minZoomLevel": 0,
+      "positionSource": "visually_placed_demo"
+    },
+    {
+      "id": "wc-nw",
+      "label": "Toalete — intrarea de sus",
+      "kind": "wc",
+      "x": 457,
+      "y": 295,
+      "minZoomLevel": 1,
+      "positionSource": "visually_placed_demo"
+    },
+    {
+      "id": "wc-north",
+      "label": "Toalete — zona Essence",
+      "kind": "wc",
+      "x": 1160,
+      "y": 234,
+      "minZoomLevel": 1,
+      "positionSource": "visually_placed_demo"
+    },
+    {
+      "id": "wc-west",
+      "label": "Toalete — VIP principal",
+      "kind": "wc",
+      "x": 439,
+      "y": 581,
+      "minZoomLevel": 1,
+      "positionSource": "visually_placed_demo"
+    },
+    {
+      "id": "wc-south",
+      "label": "Toalete — Nibiru / Hype",
+      "kind": "wc",
+      "x": 1093,
+      "y": 712,
+      "minZoomLevel": 1,
+      "positionSource": "visually_placed_demo"
+    },
+    {
+      "id": "sport-basketball",
+      "label": "Teren de baschet",
+      "kind": "sport",
+      "x": 822,
+      "y": 345,
+      "officialCode": "N",
+      "minZoomLevel": 1,
+      "positionSource": "visually_placed_demo"
+    },
+    {
+      "id": "sport-padel",
+      "label": "Terenuri de padel",
+      "kind": "sport",
+      "x": 880,
+      "y": 349,
+      "officialCode": "O",
+      "minZoomLevel": 1,
+      "positionSource": "visually_placed_demo"
+    },
+    {
+      "id": "sport-roller-rink",
+      "label": "Roller rink",
+      "kind": "sport",
+      "x": 526,
+      "y": 447,
+      "officialCode": "P",
+      "minZoomLevel": 1,
+      "positionSource": "visually_placed_demo"
+    },
+    {
+      "id": "shop-lidl",
+      "label": "Lidl Store",
+      "kind": "shop",
+      "x": 1433,
+      "y": 357,
+      "officialCode": "B",
+      "minZoomLevel": 1,
+      "positionSource": "visually_placed_demo"
+    },
+    {
+      "id": "bar-main-vip",
+      "label": "Bar — VIP principal",
+      "kind": "bar",
+      "x": 545,
+      "y": 568,
+      "minZoomLevel": 2,
+      "positionSource": "visually_placed_demo"
+    },
+    {
+      "id": "bar-essence",
+      "label": "Bar — Essence",
+      "kind": "bar",
+      "x": 1219,
+      "y": 279,
+      "minZoomLevel": 2,
+      "positionSource": "visually_placed_demo"
+    },
+    {
+      "id": "bar-east",
+      "label": "Bar — promenadă",
+      "kind": "bar",
+      "x": 1349,
+      "y": 600,
+      "minZoomLevel": 2,
+      "positionSource": "visually_placed_demo"
+    },
+    {
+      "id": "atm-east",
+      "label": "ATM",
+      "kind": "atm",
+      "x": 1329,
+      "y": 729,
+      "minZoomLevel": 2,
+      "positionSource": "visually_placed_demo"
+    },
+    {
+      "id": "topup-nw",
+      "label": "Top-up — intrarea de sus",
+      "kind": "topup",
+      "x": 565,
+      "y": 159,
+      "minZoomLevel": 2,
+      "positionSource": "visually_placed_demo"
+    }
+  ]
+}

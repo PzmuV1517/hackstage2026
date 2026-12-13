@@ -9,7 +9,7 @@ import { Label } from '../components/UI';
 import { color } from '../theme';
 
 export function MapSheet({ stops, snap, change, close, caption, children }: {
-  stops: number[]; snap: number; change: (index: number) => void; close?: () => void; caption: string; children: ReactNode;
+  stops: number[]; snap: number; change: (index: number) => void; close?: () => void; caption: ReactNode; children: ReactNode;
 }) {
   const position = useSharedValue(stops[snap]);
   const start = useSharedValue(0);
@@ -42,7 +42,7 @@ export function MapSheet({ stops, snap, change, close, caption, children }: {
           onPress={() => { if (!moved.value) release((snap + 1) % 3); }}
           style={{ width: '80%', height: 38, gap: 5 }}>
           <View style={{ height: 4, width: 36, borderRadius: 5, backgroundColor: '#babac0' }} />
-          <Label style={{ fontSize: 10, color: '#cdc6d9' }}>{caption}</Label>
+          {typeof caption === 'string' ? <Label style={{ fontSize: 10, color: '#cdc6d9' }}>{caption}</Label> : caption}
         </Press>
       </View>
     </GestureDetector>

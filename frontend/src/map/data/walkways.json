@@ -1,0 +1,777 @@
+{
+  "schemaVersion": 1,
+  "mapId": "beach-please-2026-illustrated-demo-v1",
+  "coordinateSystem": "illustration_pixels",
+  "originNodeId": "origin",
+  "directed": false,
+  "placementSource": "visually_traced_demo",
+  "metricScaleVerified": false,
+  "metresPerUnit": null,
+  "notes": [
+    "Rețea demonstrativă parțială pentru previzualizarea traseelor; nu reprezintă căi de acces verificate în teren.",
+    "Muchiile au polilinia completă, incluzând primul și ultimul nod. Intersecțiile există numai prin nodurile conectate explicit.",
+    "Traseul se oprește la punctul de acces al locației, nu traversează obiectul până la pinul central.",
+    "Parcarea, heliportul și stația de autobuze au markere în pois.json, dar nu sunt conectate la această rețea demonstrativă.",
+    "Verifică vizual traseele pentru fiecare misiune folosită. Nu transforma lengthPixels în metri fără o ipoteză explicită de demo."
+  ],
+  "nodes": [
+    {
+      "id": "origin",
+      "x": 972,
+      "y": 565
+    },
+    {
+      "id": "west-connector",
+      "x": 918,
+      "y": 565
+    },
+    {
+      "id": "upper-west",
+      "x": 917,
+      "y": 484
+    },
+    {
+      "id": "food-west-access",
+      "x": 927,
+      "y": 412
+    },
+    {
+      "id": "food-east-roundabout",
+      "x": 1130,
+      "y": 419
+    },
+    {
+      "id": "north-food",
+      "x": 1037,
+      "y": 323
+    },
+    {
+      "id": "north-avenue",
+      "x": 950,
+      "y": 278
+    },
+    {
+      "id": "amusement-access",
+      "x": 694,
+      "y": 270
+    },
+    {
+      "id": "gate-nw-access",
+      "x": 519,
+      "y": 246
+    },
+    {
+      "id": "essence-access",
+      "x": 1291,
+      "y": 312
+    },
+    {
+      "id": "lidl-access",
+      "x": 1388,
+      "y": 320
+    },
+    {
+      "id": "wc-north-access",
+      "x": 1162,
+      "y": 274
+    },
+    {
+      "id": "west-plaza",
+      "x": 883,
+      "y": 457
+    },
+    {
+      "id": "main-plaza",
+      "x": 645,
+      "y": 601
+    },
+    {
+      "id": "west-small-roundabout",
+      "x": 609,
+      "y": 407
+    },
+    {
+      "id": "medical-access",
+      "x": 502,
+      "y": 407
+    },
+    {
+      "id": "sports-access",
+      "x": 923,
+      "y": 370
+    },
+    {
+      "id": "south-junction",
+      "x": 922,
+      "y": 640
+    },
+    {
+      "id": "nibiru-access",
+      "x": 979,
+      "y": 733
+    },
+    {
+      "id": "comedy-access",
+      "x": 1170,
+      "y": 641
+    },
+    {
+      "id": "east-mid",
+      "x": 1299,
+      "y": 641
+    },
+    {
+      "id": "east-south",
+      "x": 1298,
+      "y": 827
+    },
+    {
+      "id": "hype-access",
+      "x": 1280,
+      "y": 772
+    },
+    {
+      "id": "gate-se-access",
+      "x": 1356,
+      "y": 848
+    }
+  ],
+  "edges": [
+    {
+      "id": "walk-01",
+      "from": "origin",
+      "to": "west-connector",
+      "polyline": [
+        {
+          "x": 972,
+          "y": 565
+        },
+        {
+          "x": 918,
+          "y": 565
+        }
+      ],
+      "lengthPixels": 54
+    },
+    {
+      "id": "walk-02",
+      "from": "west-connector",
+      "to": "upper-west",
+      "polyline": [
+        {
+          "x": 918,
+          "y": 565
+        },
+        {
+          "x": 916,
+          "y": 524
+        },
+        {
+          "x": 917,
+          "y": 484
+        }
+      ],
+      "lengthPixels": 81.06
+    },
+    {
+      "id": "walk-03",
+      "from": "upper-west",
+      "to": "food-west-access",
+      "polyline": [
+        {
+          "x": 917,
+          "y": 484
+        },
+        {
+          "x": 914,
+          "y": 453
+        },
+        {
+          "x": 927,
+          "y": 412
+        }
+      ],
+      "lengthPixels": 74.16
+    },
+    {
+      "id": "walk-04",
+      "from": "food-west-access",
+      "to": "food-east-roundabout",
+      "polyline": [
+        {
+          "x": 927,
+          "y": 412
+        },
+        {
+          "x": 974,
+          "y": 410
+        },
+        {
+          "x": 1034,
+          "y": 410
+        },
+        {
+          "x": 1097,
+          "y": 409
+        },
+        {
+          "x": 1117,
+          "y": 412
+        },
+        {
+          "x": 1130,
+          "y": 419
+        }
+      ],
+      "lengthPixels": 205.04
+    },
+    {
+      "id": "walk-05",
+      "from": "food-west-access",
+      "to": "north-food",
+      "polyline": [
+        {
+          "x": 927,
+          "y": 412
+        },
+        {
+          "x": 918,
+          "y": 380
+        },
+        {
+          "x": 948,
+          "y": 345
+        },
+        {
+          "x": 991,
+          "y": 327
+        },
+        {
+          "x": 1037,
+          "y": 323
+        }
+      ],
+      "lengthPixels": 172.13
+    },
+    {
+      "id": "walk-06",
+      "from": "north-food",
+      "to": "north-avenue",
+      "polyline": [
+        {
+          "x": 1037,
+          "y": 323
+        },
+        {
+          "x": 1005,
+          "y": 299
+        },
+        {
+          "x": 950,
+          "y": 278
+        }
+      ],
+      "lengthPixels": 98.87
+    },
+    {
+      "id": "walk-07",
+      "from": "north-avenue",
+      "to": "amusement-access",
+      "polyline": [
+        {
+          "x": 950,
+          "y": 278
+        },
+        {
+          "x": 856,
+          "y": 277
+        },
+        {
+          "x": 770,
+          "y": 278
+        },
+        {
+          "x": 694,
+          "y": 270
+        }
+      ],
+      "lengthPixels": 256.43
+    },
+    {
+      "id": "walk-08",
+      "from": "amusement-access",
+      "to": "gate-nw-access",
+      "polyline": [
+        {
+          "x": 694,
+          "y": 270
+        },
+        {
+          "x": 630,
+          "y": 259
+        },
+        {
+          "x": 568,
+          "y": 258
+        },
+        {
+          "x": 519,
+          "y": 246
+        }
+      ],
+      "lengthPixels": 177.39
+    },
+    {
+      "id": "walk-09",
+      "from": "north-food",
+      "to": "essence-access",
+      "polyline": [
+        {
+          "x": 1037,
+          "y": 323
+        },
+        {
+          "x": 1110,
+          "y": 309
+        },
+        {
+          "x": 1193,
+          "y": 300
+        },
+        {
+          "x": 1242,
+          "y": 309
+        },
+        {
+          "x": 1291,
+          "y": 312
+        }
+      ],
+      "lengthPixels": 256.73
+    },
+    {
+      "id": "walk-10",
+      "from": "essence-access",
+      "to": "lidl-access",
+      "polyline": [
+        {
+          "x": 1291,
+          "y": 312
+        },
+        {
+          "x": 1333,
+          "y": 318
+        },
+        {
+          "x": 1388,
+          "y": 320
+        }
+      ],
+      "lengthPixels": 97.46
+    },
+    {
+      "id": "walk-11",
+      "from": "essence-access",
+      "to": "wc-north-access",
+      "polyline": [
+        {
+          "x": 1291,
+          "y": 312
+        },
+        {
+          "x": 1242,
+          "y": 309
+        },
+        {
+          "x": 1193,
+          "y": 300
+        },
+        {
+          "x": 1162,
+          "y": 274
+        }
+      ],
+      "lengthPixels": 139.37
+    },
+    {
+      "id": "walk-12",
+      "from": "food-east-roundabout",
+      "to": "essence-access",
+      "polyline": [
+        {
+          "x": 1130,
+          "y": 419
+        },
+        {
+          "x": 1129,
+          "y": 402
+        },
+        {
+          "x": 1131,
+          "y": 381
+        },
+        {
+          "x": 1148,
+          "y": 367
+        },
+        {
+          "x": 1162,
+          "y": 346
+        },
+        {
+          "x": 1179,
+          "y": 336
+        },
+        {
+          "x": 1198,
+          "y": 321
+        },
+        {
+          "x": 1242,
+          "y": 309
+        },
+        {
+          "x": 1291,
+          "y": 312
+        }
+      ],
+      "lengthPixels": 224.02
+    },
+    {
+      "id": "walk-13",
+      "from": "upper-west",
+      "to": "west-plaza",
+      "polyline": [
+        {
+          "x": 917,
+          "y": 484
+        },
+        {
+          "x": 911,
+          "y": 469
+        },
+        {
+          "x": 901,
+          "y": 460
+        },
+        {
+          "x": 883,
+          "y": 457
+        }
+      ],
+      "lengthPixels": 47.86
+    },
+    {
+      "id": "walk-14",
+      "from": "west-plaza",
+      "to": "main-plaza",
+      "polyline": [
+        {
+          "x": 883,
+          "y": 457
+        },
+        {
+          "x": 865,
+          "y": 461
+        },
+        {
+          "x": 842,
+          "y": 478
+        },
+        {
+          "x": 820,
+          "y": 495
+        },
+        {
+          "x": 787,
+          "y": 526
+        },
+        {
+          "x": 760,
+          "y": 547
+        },
+        {
+          "x": 721,
+          "y": 571
+        },
+        {
+          "x": 680,
+          "y": 589
+        },
+        {
+          "x": 645,
+          "y": 601
+        }
+      ],
+      "lengthPixels": 281.9
+    },
+    {
+      "id": "walk-15",
+      "from": "main-plaza",
+      "to": "west-small-roundabout",
+      "polyline": [
+        {
+          "x": 645,
+          "y": 601
+        },
+        {
+          "x": 625,
+          "y": 555
+        },
+        {
+          "x": 612,
+          "y": 519
+        },
+        {
+          "x": 607,
+          "y": 490
+        },
+        {
+          "x": 604,
+          "y": 450
+        },
+        {
+          "x": 609,
+          "y": 407
+        }
+      ],
+      "lengthPixels": 201.27
+    },
+    {
+      "id": "walk-16",
+      "from": "west-small-roundabout",
+      "to": "medical-access",
+      "polyline": [
+        {
+          "x": 609,
+          "y": 407
+        },
+        {
+          "x": 502,
+          "y": 407
+        }
+      ],
+      "lengthPixels": 107
+    },
+    {
+      "id": "walk-17",
+      "from": "west-plaza",
+      "to": "sports-access",
+      "polyline": [
+        {
+          "x": 883,
+          "y": 457
+        },
+        {
+          "x": 901,
+          "y": 449
+        },
+        {
+          "x": 910,
+          "y": 428
+        },
+        {
+          "x": 922,
+          "y": 406
+        },
+        {
+          "x": 923,
+          "y": 370
+        }
+      ],
+      "lengthPixels": 103.62
+    },
+    {
+      "id": "walk-18",
+      "from": "origin",
+      "to": "south-junction",
+      "polyline": [
+        {
+          "x": 972,
+          "y": 565
+        },
+        {
+          "x": 948,
+          "y": 598
+        },
+        {
+          "x": 922,
+          "y": 640
+        }
+      ],
+      "lengthPixels": 90.2
+    },
+    {
+      "id": "walk-19",
+      "from": "west-connector",
+      "to": "south-junction",
+      "polyline": [
+        {
+          "x": 918,
+          "y": 565
+        },
+        {
+          "x": 918,
+          "y": 607
+        },
+        {
+          "x": 922,
+          "y": 640
+        }
+      ],
+      "lengthPixels": 75.24
+    },
+    {
+      "id": "walk-20",
+      "from": "south-junction",
+      "to": "nibiru-access",
+      "polyline": [
+        {
+          "x": 922,
+          "y": 640
+        },
+        {
+          "x": 979,
+          "y": 641
+        },
+        {
+          "x": 979,
+          "y": 689
+        },
+        {
+          "x": 979,
+          "y": 733
+        }
+      ],
+      "lengthPixels": 149.01
+    },
+    {
+      "id": "walk-21",
+      "from": "south-junction",
+      "to": "comedy-access",
+      "polyline": [
+        {
+          "x": 922,
+          "y": 640
+        },
+        {
+          "x": 1005,
+          "y": 641
+        },
+        {
+          "x": 1093,
+          "y": 641
+        },
+        {
+          "x": 1170,
+          "y": 641
+        }
+      ],
+      "lengthPixels": 248.01
+    },
+    {
+      "id": "walk-22",
+      "from": "comedy-access",
+      "to": "east-mid",
+      "polyline": [
+        {
+          "x": 1170,
+          "y": 641
+        },
+        {
+          "x": 1240,
+          "y": 641
+        },
+        {
+          "x": 1299,
+          "y": 641
+        }
+      ],
+      "lengthPixels": 129
+    },
+    {
+      "id": "walk-23",
+      "from": "east-mid",
+      "to": "east-south",
+      "polyline": [
+        {
+          "x": 1299,
+          "y": 641
+        },
+        {
+          "x": 1299,
+          "y": 700
+        },
+        {
+          "x": 1299,
+          "y": 772
+        },
+        {
+          "x": 1298,
+          "y": 827
+        }
+      ],
+      "lengthPixels": 186.01
+    },
+    {
+      "id": "walk-24",
+      "from": "east-south",
+      "to": "hype-access",
+      "polyline": [
+        {
+          "x": 1298,
+          "y": 827
+        },
+        {
+          "x": 1299,
+          "y": 772
+        },
+        {
+          "x": 1280,
+          "y": 772
+        }
+      ],
+      "lengthPixels": 74.01
+    },
+    {
+      "id": "walk-25",
+      "from": "east-south",
+      "to": "gate-se-access",
+      "polyline": [
+        {
+          "x": 1298,
+          "y": 827
+        },
+        {
+          "x": 1291,
+          "y": 860
+        },
+        {
+          "x": 1320,
+          "y": 871
+        },
+        {
+          "x": 1356,
+          "y": 848
+        }
+      ],
+      "lengthPixels": 107.47
+    }
+  ],
+  "poiAccessNodes": {
+    "stage-main": "main-plaza",
+    "stage-essence": "essence-access",
+    "stage-nibiru": "nibiru-access",
+    "stage-comedy": "comedy-access",
+    "experience-hype": "hype-access",
+    "experience-amusement": "amusement-access",
+    "gate-nw": "gate-nw-access",
+    "gate-se": "gate-se-access",
+    "food-central": "food-west-access",
+    "medical-west": "medical-access",
+    "sport-basketball": "sports-access",
+    "sport-padel": "sports-access",
+    "shop-lidl": "lidl-access",
+    "wc-north": "wc-north-access"
+  }
+}

@@ -74,19 +74,20 @@ function Metric({ Icon, name, value }: { Icon: LucideIcon; name: string; value: 
 }
 
 export function Details({ data, pin, choose, compact, expanded, expand, collection }: Props & {
-  pin: Exclude<Pin, { kind: 'mission' }>; compact: boolean; expanded: boolean; expand: () => void; collection: Pin[];
+  pin: Exclude<Pin, { kind: 'mission' }>; compact: boolean; expanded: boolean; expand: () => void; collection: string[];
 }) {
   const [tab, setTab] = useState(0);
   if (pin.kind === 'video') {
-    if (collection.length > 1) return <View style={{ gap: 8 }}>
-      <Label style={heading}>{collection.length} recordings</Label>
-      {!compact && <Recordings data={data} choose={choose} videos={collection.flatMap(p => p.kind === 'video' ? [p.video] : [])} />}
+    const group = data.videos.filter(video => collection.includes(video.videoId));
+    if (group.length > 1) return <View style={{ gap: 8 }}>
+      <Label style={heading}>{group.length} recordings</Label>
+      {!compact && <Recordings data={data} choose={choose} videos={group} />}
     </View>;
     return <Preview data={data} video={pin.video} compact={compact} />;
   }
   if (pin.kind !== 'stage' && pin.kind !== 'music') return <View style={{ gap: 6 }}>
     <Label style={heading}>{pin.name}</Label>
-    <Label style={ui.small}>{pin.note} · Beach, Please! 2026</Label>
+    <Label style={ui.small}>{pin.note}{pin.officialCode && ' · ' + pin.officialCode} · Beach, Please! 2026</Label>
   </View>;
 
   const shows = data.shows.filter(p => p.stageId === pin.stageId);
@@ -112,7 +113,7 @@ export function Details({ data, pin, choose, compact, expanded, expand, collecti
           <Label numberOfLines={1} adjustsFontSizeToFit style={[heading, { flexShrink: 1 }]}>{pin.name}</Label>
           <BadgeCheck color={color.accent} fill={color.accent} stroke={color.bg} size={16} />
         </View>
-        <Label style={fine}>{pin.note} · {pin.id}</Label>
+        <Label style={fine}>{pin.note} · {pin.officialCode}</Label>
         {!compact && featured && <Press onPress={() => select(2)}
           style={[glass, ui.row, { backgroundColor: '#24222c', borderRadius: 8, paddingVertical: 3, paddingHorizontal: 6 }]}>
           <AudioLines color="#ff8bab" size={13} />
@@ -141,7 +142,7 @@ export function Details({ data, pin, choose, compact, expanded, expand, collecti
         </View>)}
       </>}
       {tab === 4 && <Label style={ui.small}>Beach, Please! 2026 · NIBIRU, Costinești · 8 – 12 July{'\n'}
-        {pin.note} · {pin.id} on the published festival plan. Locations are approximate.</Label>}
+        {pin.note} · {pin.officialCode} on the festival plan. Locations are approximate.</Label>}
     </>}
   </View>;
 }

@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react';
 import { AppState } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import type { Mission } from '../../../contract/types';
-import { getMissions, USE_MOCKS } from '../api';
+import { demoTime, getMissions, USE_MOCKS } from '../api';
 import { festivalNow } from './festivalTime';
 
 type Feed = { userId: string; items?: Mission[]; now: string; signal: AbortSignal; error?: string };
@@ -29,7 +29,7 @@ export function useMissionFeed(userId: string, ready = true) {
       try {
         const { items } = await getMissions(userId, signal);
         if (signal.aborted) return;
-        const now = festivalNow();
+        const now = USE_MOCKS && demoTime ? demoTime : festivalNow();
         setFeed({ userId, items, now, signal });
         for (const mission of items) {
           for (const boundary of [mission.startsAt, mission.endsAt]) {

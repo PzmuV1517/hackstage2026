@@ -21,7 +21,8 @@ import {
   X,
 } from 'lucide-react-native';
 import type { Place } from '../../../contract/operations';
-import { W, H, places } from '../map/MapGeometry';
+import { W, H, heatmap, places } from '../map/MapGeometry';
+import { projectPlan } from '../map/CoordinateAdapter';
 import { Ground } from '../map/MapLayers';
 import { Heatmap } from '../map/Heatmap';
 import { nav, useDesk, when } from './desk';
@@ -58,7 +59,7 @@ export function Venue({ full = false }: { full?: boolean }) {
   const [cluster, inspect] = useState<number>();
   const [moving, move] = useState(false);
   const sites = useMemo(() => {
-    const list = [...data.sites];
+    const list = data.sites.map((site) => ({ ...site, ...projectPlan(site) }));
     if (!edition.readOnly)
       for (const p of places) {
         if (
@@ -66,9 +67,9 @@ export function Venue({ full = false }: { full?: boolean }) {
           (p.level > 0 && p.kind !== 'music')
         )
           continue;
-        if (list.some((s) => s.name === p.name || s.name === p.note || Math.hypot(s.x * W - p.x, s.y * H - p.y) < 9))
+        if (list.some((s) => s.id === p.id || s.name === p.name || s.name === p.note || Math.hypot(s.x - p.x, s.y - p.y) < 9))
           continue;
-        list.push({ id: p.id, name: p.name, kind: p.kind, x: p.x / W, y: p.y / H });
+        list.push({ id: p.id, name: p.name, kind: p.kind, x: p.x, y: p.y });
       }
     return list;
   }, [edition, data.sites]);
@@ -99,18 +100,15 @@ export function Venue({ full = false }: { full?: boolean }) {
   const { w, h } = size;
   const compact = w < 620;
   const visible = tray ?? !compact;
-  // Orthographic tilt. Ground, heat field, POIs and recordings share the same projection.
-  const tilt = Math.min(1, Math.max(0.5, (h / w) * 1.16));
-  const sx = Math.min(w / W, h / H / tilt) * camera.k,
-    sy = sx * tilt;
-  const left = (w - W * sx) / 2 + camera.x + (compact ? 0 : w * 0.033),
-    top = (h - H * sy) / 2 + camera.y;
-  const pos = (x: number, y: number): CSSProperties => ({ left: left + x * W * sx, top: top + y * H * sy });
+  const scale = Math.min(w / W, h / H) * camera.k;
+  const left = (w - W * scale) / 2 + camera.x,
+    top = (h - H * scale) / 2 + camera.y;
+  const pos = (x: number, y: number): CSSProperties => ({ left: left + x * scale, top: top + y * scale });
   function zoom(factor: number, x = w / 2, y = h / 2) {
     set((old) => {
       const k = Math.min(6, Math.max(0.65, old.k * factor)),
         d = 1 - k / old.k;
-      return { k, x: old.x + (x - w / 2 - old.x - (compact ? 0 : w * 0.033)) * d, y: old.y + (y - h / 2 - old.y) * d };
+      return { k, x: old.x + (x - w / 2 - old.x) * d, y: old.y + (y - h / 2 - old.y) * d };
     });
   }
   useEffect(() => {
@@ -129,13 +127,13 @@ export function Venue({ full = false }: { full?: boolean }) {
     el.addEventListener('wheel', wheel, { passive: false });
     return () => el.removeEventListener('wheel', wheel);
   }, [w, h, compact, edition.readOnly]);
-  const heat = useMemo(() => data.cells.map((c) => ({ x: c.x * W, y: c.y * H, weight: c.total })), [data.cells]);
+  const heat = useMemo(() => data.cells.map((c) => ({ ...c, ...projectPlan(c), weight: c.total })), [data.cells]);
   const site = sites.find((p) => p.id === selected);
   const groups = useMemo(() => {
     const result: typeof data.cells = [];
-    for (const c of data.cells) {
+    for (const c of heat) {
       const other = result.find(
-        (a) => a.site === c.site && Math.abs(a.x - c.x) * W * sx < 76 && Math.abs(a.y - c.y) * H * sy < 52
+        (a) => a.site === c.site && Math.abs(a.x - c.x) * scale < 76 && Math.abs(a.y - c.y) * scale < 52
       );
       if (!other) result.push({ ...c });
       else {
@@ -146,7 +144,7 @@ export function Venue({ full = false }: { full?: boolean }) {
       }
     }
     return result;
-  }, [data.cells, sx, sy]);
+  }, [heat, scale]);
   const recording = cluster == null ? undefined : groups[cluster];
   const focus = recording ? sites.find((p) => p.id === recording.site) : site;
   const tasks = (p: Place) => data.tasks.filter((t) => t.site === p.id);
@@ -183,11 +181,11 @@ export function Venue({ full = false }: { full?: boolean }) {
         style={{
           width: W,
           height: H,
-          transform: 'translate(' + left + 'px,' + top + 'px) scale(' + sx + ',' + sy + ')',
+          transform: 'translate(' + left + 'px,' + top + 'px) scale(' + scale + ')',
         }}
       >
         <Ground />
-        <Heatmap points={heat} opacity={enabled[0] ? 1 : 0} />
+        <Heatmap points={heat} opacity={enabled[0] ? heatmap.suggestedOpacity : 0} />
       </div>
       <div className="tint" />
       {enabled[0] &&
@@ -212,7 +210,7 @@ export function Venue({ full = false }: { full?: boolean }) {
         const reward = enabled[5] && offers(p).length,
           mission = enabled[2] && tasks(p).length;
         const show = stage || mission || reward || (p.kind === 'music' && (camera.k > 1.3 || enabled[4]));
-        if (!show && (compact || p.y > 0.94 || p.y < 0.14) && camera.k < 1.6) return null;
+        if (!show && (compact || p.y > H * 0.94 || p.y < H * 0.14) && camera.k < 1.6) return null;
         const Icon = reward
           ? Gift
           : mission
@@ -245,7 +243,7 @@ export function Venue({ full = false }: { full?: boolean }) {
           <button
             key={p.id}
             style={pos(p.x, p.y)}
-            data-edge={p.x > 0.84 ? 'east' : p.x < 0.12 ? 'west' : undefined}
+            data-edge={p.x > W * 0.84 ? 'east' : p.x < W * 0.12 ? 'west' : undefined}
             className={
               'marker ' + (show ? 'stage' : 'spot') + (selected === p.id || count || reward || mission ? ' lit' : '')
             }

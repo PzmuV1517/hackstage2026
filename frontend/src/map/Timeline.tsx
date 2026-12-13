@@ -56,7 +56,8 @@ export function Timeline({ data, compact, expanded }: { data: MapData; compact: 
         <View style={[ui.row, { gap: 4 }]}>
           <Video size={12} color={color.vip} />
           <Label style={[ui.number, { fontSize: 11, color: color.silver }]}>
-            {buckets[selected]?.count ?? '–'} recordings · {bucketS / 60} min
+            {data.inWindow ? (data.videos.length ? data.videos.length + ' recordings · 5 min' : 'No recordings · 5 min')
+              : data.error ? 'Recordings unavailable' : USE_MOCKS ? 'No sample for this time' : 'Loading recordings…'}
           </Label>
         </View>
       </View>
@@ -86,7 +87,7 @@ export function Timeline({ data, compact, expanded }: { data: MapData; compact: 
       </>}
       {expanded && <Label style={[ui.small, { lineHeight: 19, marginVertical: 8 }]}>
         {USE_MOCKS ? 'Only 10 July 2025 is available. The histogram counts accepted recordings per minute. Map pins use a single five-minute example centered at 22:06. Positions are illustrative.' :
-          'Each bar shows accepted recordings in festival time. The map uses a five-minute window around the selected time.'}
+          'Each bar counts accepted recordings over ' + bucketS / 60 + ' min. The map uses a five-minute window around the selected time.'}
       </Label>}
     </>}
   </View>;

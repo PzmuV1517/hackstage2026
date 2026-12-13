@@ -5,7 +5,7 @@ import {
   useSharedValue, withDecay, withTiming,
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
-import { H, W, type Point } from './MapGeometry';
+import { H, W, presentation, type Point } from './MapGeometry';
 
 const MAX = 9;
 const travel = { duration: 380 };
@@ -14,22 +14,24 @@ const travel = { duration: 380 };
 function bounds(size: number, length: number, scale: number, inset: number) {
   'worklet';
   const rest = size - length * scale;
-  const pad = Math.max(inset, rest / 2);
-  return [rest - pad, pad] as [number, number];
+  // When the whole image fits, share unused space with the search toolbar first.
+  const offset = Math.min(rest, (rest + inset) / 2);
+  return (rest < 0 ? [rest, 0] : [offset, offset]) as [number, number];
 }
 
-export function useMapCamera(width: number, height: number, collapsed: number, sheet: number,
-  manual: () => void, place?: (p: Point) => void) {
+export function useMapCamera(width: number, height: number, collapsed: number, sheet: number) {
   const fit = Math.max(0.08, Math.min((width - 20) / W, (height - collapsed - 92) / H));
   const top = 61;
   const room = Math.max(64, height - sheet - top);
   const centerY = top + room / 2;
   const reduced = useReducedMotion();
-  const scale = useSharedValue(fit * 3);
-  const x = useSharedValue(0);
-  const y = useSharedValue(0);
+  // Keep the four stages and their screen-sized labels inside the opening view.
+  const initial = Math.max(fit, Math.min(width / 960, room / 705, fit * 3));
+  const scale = useSharedValue(initial);
+  const x = useSharedValue(clamp(width / 2 - presentation.initialFocus.x * initial, ...bounds(width, W, initial, 0)));
+  const y = useSharedValue(clamp(centerY - presentation.initialFocus.y * initial, ...bounds(room + top, H, initial, top)));
   const pinch = useSharedValue({ x: 0, y: 0, scale: 1 });
-  const [detail, setDetail] = useState({ step: 6, column: 0, row: 0 });
+  const [detail, setDetail] = useState({ step: Math.floor(initial / fit * 2), column: 0, row: 0 });
 
   function stop() {
     'worklet';
@@ -40,7 +42,7 @@ export function useMapCamera(width: number, height: number, collapsed: number, s
   function move(tx: number, ty: number, s: number, smooth = false) {
     'worklet';
     const left = clamp(tx, ...bounds(width, W, s, 0));
-    const upper = clamp(ty, ...bounds(room + top, H, s, 0));
+    const upper = clamp(ty, ...bounds(room + top, H, s, top));
     x.value = smooth ? withTiming(left, travel) : left;
     y.value = smooth ? withTiming(upper, travel) : upper;
     scale.value = smooth ? withTiming(s, travel) : s;
@@ -55,9 +57,9 @@ export function useMapCamera(width: number, height: number, collapsed: number, s
   function focus(point: Point, level?: number, cover = sheet) {
     const s = level ? level * fit : Math.max(fit * 3, scale.value);
     const space = height - cover - top;
-    const ty = top + space / 2 + Math.min(20, space / 6) - point.y * s;
+    const ty = top + space / 2 - point.y * s;
     const left = clamp(width / 2 - point.x * s, ...bounds(width, W, s, 0));
-    const upper = clamp(ty - top, ...bounds(space, H, s, 0)) + top;
+    const upper = clamp(ty, ...bounds(space + top, H, s, top));
     x.value = withTiming(left, travel);
     y.value = withTiming(upper, travel);
     scale.value = withTiming(s, travel);
@@ -73,14 +75,14 @@ export function useMapCamera(width: number, height: number, collapsed: number, s
     const left = Math.min(...xs), right = Math.max(...xs);
     const upper = Math.min(...ys), lower = Math.max(...ys);
     const space = height - cover - top;
-    const s = clamp(Math.min((width - 118) / Math.max(1, right - left),
-      (space - 100) / Math.max(1, lower - upper)), fit, fit * 3);
+    const s = clamp(Math.min((width - 132) / Math.max(1, right - left),
+      (space - 96) / Math.max(1, lower - upper)), fit, fit * 3);
     focus({ x: (left + right) / 2, y: (upper + lower) / 2 }, s / fit, cover);
   }
 
   function resize(cover: number) {
     const space = height - cover;
-    y.value = withTiming(clamp(y.value + (sheet - cover) / 2, ...bounds(space, H, scale.value, 0)), travel);
+    y.value = withTiming(clamp(y.value + (sheet - cover) / 2, ...bounds(space, H, scale.value, top)), travel);
   }
 
   const viewport = useSharedValue({ width: 0, centerY: 0, fit });
@@ -90,8 +92,6 @@ export function useMapCamera(width: number, height: number, collapsed: number, s
       const ratio = fit / old.fit;
       move(width / 2 - (old.width / 2 - x.value) * ratio,
         centerY - (old.centerY - y.value) * ratio, scale.value * ratio);
-    } else {
-      move(width / 2 - 246 * fit * 3, centerY - 674 * fit * 3, fit * 3);
     }
     viewport.value = { width, centerY, fit };
   }, [width, height, fit]);
@@ -108,18 +108,16 @@ export function useMapCamera(width: number, height: number, collapsed: number, s
   }));
   const pan = Gesture.Pan().minDistance(4).averageTouches(true)
     .onBegin(() => { stop(); })
-    .onStart(() => { scheduleOnRN(manual); })
     .onChange(e => {
       if (e.numberOfPointers === 1) move(x.value + e.changeX, y.value + e.changeY, scale.value);
     }).onEnd(e => {
       if (reduced || e.numberOfPointers > 1) return;
-      const vertical = bounds(room + top, H, scale.value, 0);
+      const vertical = bounds(room + top, H, scale.value, top);
       x.value = withDecay({ velocity: e.velocityX, clamp: bounds(width, W, scale.value, 0), deceleration: 0.995 });
       y.value = withDecay({ velocity: e.velocityY, clamp: vertical, deceleration: 0.995 });
     });
   const magnify = Gesture.Pinch().onStart(e => {
     stop();
-    scheduleOnRN(manual);
     pinch.value = { x: e.focalX, y: e.focalY, scale: e.scale };
   }).onUpdate(e => {
     const last = pinch.value;
@@ -127,13 +125,10 @@ export function useMapCamera(width: number, height: number, collapsed: number, s
     pinch.value = { x: e.focalX, y: e.focalY, scale: e.scale };
   });
   const doubleTap = Gesture.Tap().numberOfTaps(2).onEnd((e, ok) => {
-    if (ok) { scheduleOnRN(manual); zoom(1.7, e.x, e.y); }
+    if (ok) zoom(1.7, e.x, e.y);
   });
-  const hold = Gesture.LongPress().enabled(!!place).minDuration(480).maxDistance(8).onStart(e => {
-    if (place) scheduleOnRN(place, { x: (e.x - x.value) / scale.value, y: (e.y - y.value) / scale.value });
-  });
-  return { width, height, fit, x, y, scale, transform, detail, focus, frame, overview, zoom, resize, manual,
-    gesture: Gesture.Simultaneous(pan, magnify, doubleTap, hold) };
+  return { width, height, fit, x, y, scale, transform, detail, focus, frame, overview, zoom, resize,
+    gesture: Gesture.Simultaneous(pan, magnify, doubleTap) };
 }
 
 export type Camera = ReturnType<typeof useMapCamera>;
