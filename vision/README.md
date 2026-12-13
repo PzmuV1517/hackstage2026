@@ -96,11 +96,11 @@ The default is `PROMPT` in `api.py`. Organizers edit it on the dashboard (**Clas
 
 ## Organizer debug page
 
-`/organizer/inference` runs one video through the model with a prompt that is used for that run only. It shows the verdict, description, tags and the 12 frames, with any flagged problem next to each frame's time. It calls this API directly from the browser at `EXPO_PUBLIC_VISION_URL`, which docker compose sets from `VISION_URL_PUBLIC`. It doesn't save anything and skips the backend's GPS, time and song checks.
+`/organizer/inference` runs one video through the model with a prompt that is used for that run only. It shows the verdict, description, tags and the 12 frames, with any flagged problem next to each frame's time. It calls this API directly from the browser at `EXPO_PUBLIC_VISION_URL`, which docker compose sets from `VISION_URL_PUBLIC`. It doesn't save anything and skips the backend's GPS, time and song checks. Reach it from **Settings → Processing and moderation → Inference tools** (admins, or anyone while `ORGANIZER_OPEN=1` in development).
 
-## Mission check (experimental)
+## Mission check
 
-**Mission check** on the debug page (`X-Mode: mission`) answers whether a brand mission was done, using a separate schema: `reason` → `tags` → `completed`. The prompt describes the mission and when it counts. It must not reuse `festival` / `usable`, because the model reads those literally. Example:
+Every video mission is verified this way. The backend (`backend/app/tiktok.py`) sends the video with `X-Mode: mission` and the mission's own prompt from `backend/app/challenges.json` (its `prompt` field; missions without one get a template built from `description` and `check`). This happens for the video attached from the device, or for the TikTok post's clip once its cover matches. On the debug page, **Mission check** runs the same mode with a prompt you type. It answers whether a mission was done, using a separate schema: `reason` → `tags` → `completed`. The prompt describes the mission and when it counts. It must not reuse `festival` / `usable`, because the model reads those literally. Example:
 
 ```text
 You check videos for a brand mission in a festival app. The mission: do push-ups with a pizza box balanced on your back. You get 12 frames sampled evenly across one video, each labeled with its time. Answer in this order.
@@ -118,7 +118,7 @@ tags: 0 to 6 tags from this list. Use only these tags. If you are unsure, leave 
 completed: true only if your description shows the person doing push-ups with the pizza box on their back: the box is on their back in at least 2 frames, with arms bent in at least one of them and arms straight in another. False if the box is held in the hands, lies on the ground, is not visible, or is not a pizza box; false for a plank without moving, for lying on the ground, and for push-ups without the box. If you are unsure, answer false.
 ```
 
-12 frames can show that something happened, but they can't count repetitions. Mission checks aren't part of the real missions flow yet; that needs a contract change.
+12 frames can show that something happened, but they can't count repetitions. The tags kept are the ones listed in the prompt as `- tag: ...` lines. Keep the requested description short (the answer is capped at 500 tokens, and the model server runs with `--max-model-len 4096`); the mission prompts in `challenges.json` ask for at most 5 sentences, or 3 for Trenta.
 
 ## Troubleshooting
 

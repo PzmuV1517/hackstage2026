@@ -1,129 +1,113 @@
-# hackstage2026 — Organization
+# Crowdly — Organization
 
-> Product name: TBD.
+## Concept
 
-## Concept (one paragraph)
+Festival attendees' phones become a distributed camera network. People upload their concert videos. We read **where** and **when** each one was filmed (file metadata, with AprilTags as the emergency fallback), filter out non-festival footage with a vision model, and sync each video to the song being played. The result is a live **heatmap** of the festival with a **timeline**, a **Replay** of every moment people filmed (several angles of the same song open in the **multicam player**) and auto-generated **clips** that cut between the crowd's phones on the beat. **Missions** reward people for filming where coverage is missing or for brand moments, and points buy offers in the **Store**. Organizers get a web **dashboard**.
 
-Festival attendees' phones become a distributed camera network. People upload their concert videos. We read **where** and **when** each one was filmed (file metadata, with AprilTags as the emergency fallback), filter out non-festival footage, and sync each video to the **studio recording** of the song being played. The result is a Snapchat-style **heatmap** of the festival with a **timeline**, a **multicam player** (one continuous song with switchable crowd perspectives) and auto-generated **clips** (the song with the videos fitted to it). **Missions** reward people for filming where coverage is missing (e.g. "film from the Coca-Cola stand", "the empty spot left of the stage"). Organizers get a web **dashboard**.
-
-**Demo data:** last year's Beach, Please! videos.
-**Pitch angle (branding outreach):** what Beach, Please! gets by picking us as the winner: sponsor visibility, authentic UGC and coverage of every stage.
+**Demo festival:** Beach, Please! 2026 (Costinești), Friday night on the Main Stage.
+**Demo data:** real concert footage of Don Toliver's E85 downloaded from TikTok, with **planted** recording times and GPS positions, plus a commercial studio track. It lives only in this private repo (`backend/demo/`, Git LFS) and must never be presented as real usage data. The night-of-posting video and `missions_sim.py` are simulations and say so.
+**Pitch angle:** what Beach, Please! gets from us: sponsor visibility, authentic UGC and coverage of every stage.
 
 ## Tech stack
 
 | Part | Stack |
 |---|---|
-| App (user: phone + web, organizer: web) | **One** Expo + React Native project (Expo Router, TypeScript). `expo-video` for video, `expo-audio` for the master track |
-| Backend | Python, FastAPI |
-| Database | Hosted Postgres + PostGIS |
-| File storage | SeaweedFS (through its **S3 API**, so moving to Cloudflare R2 later only changes config) |
-| Media processing | FFmpeg / ffprobe, exiftool, OpenCV (AprilTags + homography) |
-| Video filter (VLM) | Qwen3-VL (8B FP8 or 4B) served by vLLM on a GPU PC, called through `vision/api.py`. See `vision/README.md`. Without `VISION_URL` every upload passes |
-| Hosting | localhost now, Cloudflare later (see Deployment) |
-
-Not used: Next.js, react-bits, Redis/Celery (FastAPI background tasks are enough).
+| App (attendee: phone + web, organizer: web) | One Expo + React Native project (Expo Router, TypeScript) |
+| Backend | Python, FastAPI, background tasks (no queue) |
+| Database | PostgreSQL + PostGIS, schema owned by Alembic (raw SQL migrations) |
+| File storage | SeaweedFS through its private S3 API (signed URLs) |
+| Accounts | Username or email + password (Argon2id), cookie sessions on web, bearer tokens on native, content usage agreement required to upload |
+| Media processing | FFmpeg / ffprobe, NumPy (audio sync, beats), OpenCV (AprilTags) |
+| Video filter and mission checks | Qwen3-VL 8B (FP8) on vLLM on a GPU PC, called through `vision/api.py`. See `vision/README.md` |
+| TikTok | Zernio API (connect account, read posts, view counts) |
+| Hosting | Docker Compose on one machine; the team reaches it over Tailscale |
 
 ## Teams and ownership
 
-| Who | Owns | Folder(s) |
-|---|---|---|
-| **FE1** ianis_psr | Map + heatmap + timeline, missions, organizer dashboard (web), API client | `frontend/app/(user)/map*`, `missions*`, `frontend/app/organizer/`, `frontend/src/api.ts`, `frontend/src/map/` |
-| **FE2** vladmiscoci | Username onboarding, upload flow, multicam player, clips, profile | `frontend/app/(user)/upload*`, `replay/`, `clips*`, `profile*`, `frontend/src/player/` |
-| **BE1** PzmuV1517 | FastAPI app, DB migrations, all routes, storage, pipeline orchestration, **audio sync + clip rendering**, Cloudflare plan. **Owns the contract** | `backend/app/main.py`, `db.py`, `storage.py`, `festival.py(.json)`, `pipeline/run.py`, `sync.py`, `clips.py`, `backend/migrations/` |
-| **BE2** keremuteu | Video classifier (the filter that rejects non-festival footage) | `backend/app/pipeline/filter.py`, `vision/` |
-| **BE3** stoicescueric | Metadata parsing, AprilTag localization, missions generation | `backend/app/pipeline/metadata.py`, `apriltag.py`, `missions.py` |
-| Everyone | API contract | `contract/` (PR + 1 FE and 1 BE approval) |
-
-Shared config files (`package.json`, `app.json`, `requirements.txt`): FE1 owns the frontend ones and BE1 owns the backend ones. Everyone else asks them before adding a dependency.
+| Who | Owns |
+|---|---|
+| **FE1** ianis_psr | Map, heatmap and timeline, missions UI, Store, organizer dashboard (web and its reporting API: `operations.py`, `programs.py`, `rewards.py`) |
+| **FE2** vladmiscoci | Accounts and security (`auth.py`, `account.py`, `security.py`, `mail.py`), upload flow, multicam player, profile |
+| **BE1** PzmuV1517 | FastAPI app and routes, storage, pipeline orchestration, audio sync, clip rendering, Replay moments, TikTok and mission verification, Docker setup. **Owns the contract** |
+| **BE2** keremuteu | Vision service (`vision/`, `pipeline/filter.py`) |
+| **BE3** stoicescueric | Metadata parsing, AprilTag localization, mission generation and the crowd simulation, GPU PC |
+| Everyone | API contract in `contract/` |
 
 ## Repo layout
 
 ```
-contract/            API.md, types.ts, mocks/*.json   ← read this first
-frontend/            Expo project (created by FE1 in hour 0)
-  app/(user)/        user screens: phone + web
-  app/organizer/     organizer dashboard: web
-  src/api.ts         fetch wrapper; USE_MOCKS=true returns contract/mocks
-  src/map/  src/player/
+contract/            API.md, types.ts, operations.ts, mocks/*.json   ← read this first
+frontend/            Expo project
+  app/(user)/        attendee screens: map, missions (+ store), upload, replay, profile
+  app/organizer/     organizer dashboard (web)
+  src/api.ts         one function per endpoint; EXPO_PUBLIC_USE_MOCKS=true returns contract/mocks
+  src/map/ src/missions/ src/operations/ src/player/
 backend/             FastAPI project — see backend/README.md to run it
-  app/main.py db.py storage.py festival.py festival.json   (BE1)
-  app/pipeline/      run.py sync.py clips.py (BE1) · metadata.py apriltag.py missions.py (BE3) · filter.py (BE2)
-  data/songs/        studio tracks <songPlayId>.mp3 (gitignored, share them outside git)
-vision/              video classifier service (BE2): frames → Qwen3-VL on vLLM — see vision/README.md
+  app/main.py        routes; auth.py account.py security.py mail.py (accounts); rewards.py (Store);
+                     operations.py programs.py (dashboard); tiktok.py + challenges.json (TikTok and video missions);
+                     replay.py (Replay moments); festival.py + festival.json (map, schedule, setlists)
+  app/pipeline/      run.py sync.py clips.py · metadata.py apriltag.py missions.py · filter.py
+  migrations/        Alembic revisions (raw SQL)
+  demo/              demo footage, studio track and Trenta clip (Git LFS, private)
+  seed_demo.py       one-command demo setup · seed.py uploads a folder for one account
+  docker-compose.yml        db, seaweedfs, api, vision, web (+ optional cloudflared tunnel)
+  docker-compose.tailnet.yml   opt-in: also serve on this machine's Tailscale address
+vision/              vision service: 12 frames → Qwen3-VL on vLLM — see vision/README.md
 ```
 
-## Frontend ⇄ Backend: how FE starts right now
+## How it works
 
-1. Everything the app needs is in **`contract/API.md`**, the shapes are in **`contract/types.ts`**, and an example response for each endpoint is in **`contract/mocks/`**.
-2. `frontend/src/api.ts` has one function per endpoint. With `USE_MOCKS = true` they return the mock JSON. Flipping it to `false` makes them call `EXPO_PUBLIC_API_URL`.
-3. Metro needs to see `../contract`, so FE1 adds it to `watchFolders` in `metro.config.js`.
-4. Mock media URLs point to public sample videos/audio, so the player can be built before we have real Beach, Please! files.
-5. The real backend implements every route already; `backend/check.py` verifies its responses match `contract/mocks/`. Until BE2/BE3 replace their stubs, every upload is placed at the same spot and synced to `sp_1`.
+### Upload pipeline (`pipeline/run.py`)
 
-## Backend: internal interfaces (so the 3 BE people don't block each other)
+1. **Metadata** (`metadata.py`): recording time and GPS from the file (iOS `creationdate` preferred; GPS accuracy must be ≤ 200 m). No location → **AprilTag** fallback (`apriltag.py`). Neither → `missing_metadata`.
+2. **Festival check**: outside the festival bounds or dates → `outside_festival`.
+3. **Vision filter** (`filter.py` → `vision/api.py`): not festival footage → `not_festival`, unusable (dark, blurry, obstructed) → `unusable`. Accepted videos get tags. If the model server is down the video ends as `processing_failed`; without `VISION_URL` every upload passes.
+4. **Duplicate**: same time and place as an accepted video → `duplicate`.
+5. **Sync** (`sync.py`): chroma features matched against every studio track in `data/songs/`. A match gives segments (which part of the song each part of the video shows). **No match is fine**: the video is still accepted for the map and Replay, just not for multicam.
 
-`pipeline/run.py` (BE1) calls these, in this order. Each owner starts with a stub that returns a fixed value, then makes it real.
+### Replay and clips
 
-```python
-# BE3: metadata.py
-def read_metadata(path) -> dict | None
-#   {"capturedAt": datetime (tz-aware), "lat": float, "lng": float, "durationS": float} or None
-# BE3: apriltag.py (only called when read_metadata gave no location)
-def locate_by_apriltag(path) -> tuple[float, float] | None   # (lat, lng) of the tag's known position
-# BE2: filter.py (posts the video to vision/api.py; VISION_URL unset returns (True, None, []))
-def is_festival_footage(path) -> tuple[bool, str | None, list[str]]   # (ok, reject reason, tags)
-# BE1: sync.py
-def sync_segments(path, captured_at) -> list[dict]            # Segment dicts, see contract/types.ts
-# BE1: clips.py
-def render_clip(song_play, segments_by_video, out_path) -> None  # writes the mp4 to out_path
-#   song_play has "audioPath" (studio mp3); segments_by_video = {local_video_path: [Segment, ...]}
-```
+- **Replay** (`GET /api/replay`, `replay.py`) groups accepted uploads into moments: videos synced to the same song form one multicam moment; the rest are grouped by nearest stage and time (each within 10 minutes of the previous). No setlist needed.
+- **Clips** (`clips.py`): automatic 60 s clips. The drop is the beat with the most hype: the song's loudness jump, the crowd's reaction in the phones (louder than the song, motion, flashes) and how many angles filmed it. A held build-up, a hard cut on the drop with a white flash and zoom punch, then cuts every 2 beats to the end, always to the camera off screen the longest, ending on a beat with a 2 s fade. The sound is only the phones' own audio, in automatic clips and in custom edits (Stitch Studio) alike.
+- Only footage from accounts that accepted the current content agreement is used. Guests see a video only after its owner opts it into public replay.
 
-Stubs with these exact signatures are already in `backend/app/pipeline/`. Replace the body, keep the signature.
-Festival data (bounds, stages, setlists, song start times) is in `backend/app/festival.json`. Read it through `app.festival` (`SONG_PLAYS`, `FESTIVAL`, `to_map_xy`, `inside`).
+### Missions and points
 
-Rejection order in `run.py`: no metadata and no AprilTag → `missing_metadata` · outside bounds/dates → `outside_festival` · filter says no → `not_festival` or `unusable` · same time+place as an accepted video → `duplicate` · no segments → `no_song_match`.
+- **On-site missions** (`missions.py`): generated where coverage is missing; you upload a video recorded there in the time window.
+- **Video missions** (`challenges.json`, `tiktok.py`): each has its own check prompt for the vision model. With TikTok connected, the server finds the post with the challenge's hashtags and checks it (views add bonus points). Without TikTok, or when no matching post exists, the video attached from the device is checked directly (same points, no views bonus).
+- **QR missions**: scan the code at the spot (`popup`).
+- **Store** (`rewards.py`): organizers create offers (points, stock, per-person limit, dates); attendees spend verified points on vouchers that staff mark as used.
 
-### Metadata parsing rules (BE3, be strict)
+### Organizer dashboard
 
-- Read with `ffprobe -show_format -show_streams` and/or `exiftool -ee -G`. Location keys differ by phone: `com.apple.quicktime.location.ISO6709` (iOS), `location` / `location-eng` (Android). Creation time: `com.apple.quicktime.creationdate` (has a timezone, so prefer it) or `creation_time` (UTC).
-- Treat as **missing**: no GPS, `0,0` coordinates, epoch dates (1904/1970), and dates in the future.
-- Check that the coordinates are inside the festival bounds and the time is inside the festival dates (otherwise `outside_festival`).
-- Files re-shared through social apps usually have their metadata stripped. That's expected, and they fall back to AprilTags or get rejected.
-- AprilTags are for **emergencies only** (e.g. no GPS signal in the crowd). Tag IDs map to known positions in a small table.
+`/organizer` (web): overview with the venue map, library and moderation, reels, submissions, receipts, sponsors, people, history, the Store admin and settings (classifier prompt, inference debug page). Moderators and admins sign in with two-factor; there are no admin accounts yet (they are created only through a reviewed migration).
 
-### Sync rules (BE1)
+## Running the demo
 
-- Use the studio recording, but only for clips that **actually happened during that song at the festival**. First use `capturedAt` to narrow down which song was playing (setlist times), then confirm with audio matching.
-- Keep only the parts that **sync properly** with the studio track (high correlation). Everything else is dropped, not shown.
+See `backend/README.md`. In short: `git lfs pull`, fill `backend/.env` from `.env.example`, `docker compose up -d --build`, then `python3 seed_demo.py` once on a fresh database. The demo settings (frozen festival clock, auto-approved Trenta, preloaded clip, open organizer reports, Store organizer) are listed in the backend README. The vision model runs on the GPU PC; its address goes in `VLLM_URL`.
 
-## Deployment
+Team access over Tailscale: everyone opens `http://<host-tailscale-ip>:8081`. Plain HTTP works for the demo; production needs HTTPS (some browser APIs only exist on HTTPS or localhost).
 
-- **Now:** everything on one laptop. Phones use `http://<laptop-ip>:8000` on the same Wi-Fi. SeaweedFS runs locally (`weed server -s3`) and Postgres is hosted.
-- **Later (Cloudflare):** the backend goes behind a Cloudflare Tunnel, the Expo web build (`npx expo export -p web`) goes to Cloudflare Pages, and media moves from SeaweedFS to R2 or stays behind the tunnel (both use the same S3 API code). For this to work: all URLs come from env vars, nothing is hard-coded to localhost, and CORS is configurable.
+## How we work
 
-## How we avoid stepping on each other
-
-- Work only inside your own folders (table above). Before touching someone else's area, ask them.
-- Branches: `<name>/<short-task>`. Never push to `main`. Use small PRs, merged often, and rebase on `main` first.
+- Stay in your area (table above); ask before changing someone else's.
+- The contract in `contract/` is the source of truth. Don't invent endpoints or fields; propose a contract change.
+- Database changes only through a new Alembic migration in `backend/migrations/versions/` (raw SQL in `op.execute`). Never edit an existing migration.
+- Branches: `<name>/<short-task>`. Small PRs into `main`.
 - Commits carry only their author: no co-author lines.
 - Write only the code that's needed.
+- Before a PR: `CROWDLY_ENV=development python3 check.py` (every response matches `contract/mocks`) and `npx tsc --noEmit` in `frontend/`.
 
-## Communication
+## TODO
 
-- One team chat. Contract changes and blockers go there.
-- A 5-minute sync every ~2 hours where each person says done / doing / blocked.
-- Blocked for more than 15 minutes → say it in the chat.
-
-## TODO (must not be forgotten)
-
-- [ ] **Auth.** Right now it's just a username + an `X-User-Id` header, so anyone can act as anyone and the organizer endpoints are open. We need real login, tokens, and an organizer role.
-- [ ] Pick the VLA model for `filter.py`.
-- [ ] Points backend. Today mission points are random 1–100 numbers generated on the page.
-- [ ] Cloudflare deployment (see above).
-- [ ] Consent/permissions for using uploaded videos publicly or commercially.
+- [ ] HTTPS deployment (Cloudflare Tunnel + Pages); the stack is local only today.
+- [ ] Professional review of the content agreement, terms and privacy notice before launch (see backend README).
+- [ ] Create organizer accounts (moderator/admin) through a reviewed migration with two-factor keys.
+- [ ] Replace the demo footage with footage we are licensed to use.
+- [ ] A job queue for uploads and clip rendering (a restart mid-processing leaves a video `processing`).
+- [ ] Mission results: show the user a one-sentence summary instead of the model's frame notes.
 
 ## Ideas (not now)
 
 - **Beach, Please! Wrapped.** A Spotify Wrapped-style recap of your festival.
-- Points per views/impressions of your videos.
+- Perceptual hashing for re-encoded duplicates.
