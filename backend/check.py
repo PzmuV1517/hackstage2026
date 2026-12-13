@@ -101,7 +101,7 @@ expect_error(403, "GET", "/users/another/videos", headers=auth)
 expect_error(403, "GET", "/users/another/clips", headers=auth)
 check(f"/users/{user['id']}", "user.json")
 check("/festival", "festival.json")
-sp = check("/performances", "performances.json")["items"][0]["setlist"][0]["id"]
+shows = check("/performances", "performances.json")["items"]
 ms = check("/missions?userId=" + user["id"], "missions.json")["items"]
 
 with tempfile.TemporaryDirectory() as tmp:
@@ -110,6 +110,7 @@ with tempfile.TemporaryDirectory() as tmp:
     raw, h = multipart({"missionId": ms[0]["id"]} if ms else {}, mp4)
     v = check("/videos", "video-processing.json", method="POST", raw=raw, headers={**h, **auth})
     assert v["userId"] == user["id"]
+    assert v["category"] is None
 for _ in range(60):
     v = call("GET", f"/videos/{v['id']}", headers=auth)
     if v["status"] != "processing":
@@ -121,9 +122,11 @@ check(f"/users/{user['id']}/videos", "user-videos.json", headers=auth)
 expect_error(403, "GET", "/videos?limit=5", headers=auth)
 check("/map?at=2026-07-10T23:38:00%2B03:00&windowS=300", "map.json")
 check("/activity?from=2026-07-10T23:30:00%2B03:00&to=2026-07-11T00:00:00%2B03:00&bucketS=60", "activity.json")
+moments = check("/replay", "replay.json")["items"]
+sp = next((m["songPlayId"] for m in moments if m["songPlayId"]), None)
+sp = sp or next(song["id"] for show in shows for song in show["setlist"])
 check(f"/song-plays/{sp}/multicam", "multicam.json")
 check("/missions?userId=" + user["id"], "missions.json")
-check("/replay", "replay.json")
 for path in ("/dashboard", "/vision-settings"):
     expect_error(403, "GET", path, headers=auth)
 c = check("/clips", "clip-rendering.json", method="POST", body={"songPlayId": sp}, headers=auth)

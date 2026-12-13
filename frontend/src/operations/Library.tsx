@@ -2,11 +2,15 @@ import { useEffect, useState } from 'react';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Grid2X2, List, Play } from 'lucide-react-native';
 import type { Footage, Highlight, Page, Selection } from '../../../contract/operations';
-import type { LibraryClip } from '../../../contract/types';
+import { videoCategories, type LibraryClip } from '../../../contract/types';
 import { getUserClips, operations } from '../api';
 import { Blank, Dialog, Pages, Waiting, elapsed, useDesk, useList, useWrite, when } from './desk';
 
 const label = (v: Footage) => v.artist || v.zone || '@' + v.author;
+function CategoryBadge({ v }: { v: Footage }) {
+  return v.category ? <div><span className="tag">{videoCategories[v.category]}</span></div> : null;
+}
+
 function State({ v }: { v: Footage }) {
   return (
     <span className={'tag ' + (v.downloadable ? 'success' : '')}>
@@ -222,6 +226,7 @@ export function Library({ studio = false }: { studio?: boolean }) {
   }, [search]);
   const result = useList<Page<Footage>>('library', {
     ...filter,
+    category: filter.category || undefined,
     offset: page * 12,
     ...(studio ? { status: 'approved' } : {}),
   });
@@ -299,6 +304,7 @@ export function Library({ studio = false }: { studio?: boolean }) {
           'Performances',
           data.shows.map((s) => [s.id, s.artist + ' · ' + when(s.startsAt, edition.timezone, true)])
         )}
+        {!studio && choices('category', 'All categories', Object.entries(videoCategories))}
         {!studio &&
           choices('status', 'All statuses', [
             ['approved', 'Approved'],
@@ -377,6 +383,7 @@ export function Library({ studio = false }: { studio?: boolean }) {
                 </b>
                 <State v={v} />
               </div>
+              {!studio && <CategoryBadge v={v} />}
               <div className="row split">
                 <small>
                   {v.stage ?? 'Unassigned'} · {elapsed(v.duration)} · @{v.author}
@@ -402,6 +409,7 @@ export function Library({ studio = false }: { studio?: boolean }) {
                   <td>{check(v)}</td>
                   <td>
                     {label(v)} {v.song}
+                    {!studio && <CategoryBadge v={v} />}
                   </td>
                   <td>@{v.author}</td>
                   <td>{v.stage || '—'}</td>
@@ -432,6 +440,7 @@ export function Library({ studio = false }: { studio?: boolean }) {
       {item && !review.length && (
         <Dialog title={label(item) + (item.song ? ' · ' + item.song : '')} close={() => select('')}>
           <Viewer key={item.id} v={item} />
+          {!studio && <CategoryBadge v={item} />}
           <div className="row split">
             <b>@{item.author}</b>
             <State v={item} />

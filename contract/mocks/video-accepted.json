@@ -6,5 +6,6 @@
   "location": { "x": 0.48, "y": 0.3, "source": "metadata" },
   "segments": [{ "songPlayId": "sp_1", "songStartS": 20, "videoStartS": 3.5, "durationS": 40 }],
   "missionId": null,
+  "category": null,
   "tags": ["crowd", "artist_on_stage", "night", "lasers"]
 }

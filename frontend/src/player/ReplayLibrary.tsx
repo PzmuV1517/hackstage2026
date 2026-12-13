@@ -103,7 +103,7 @@ export function ReplayLibrary() {
     {result.data && !moments.length && <View style={[ui.panel, ui.center, { gap: space.md }]}>
       <Label style={ui.heading}>No moments yet</Label>
       <Label style={[media.sub, { textAlign: 'center' }]}>Moments appear here as soon as people upload videos from the festival.</Label>
-      <Pill label="Upload a video" icon={Upload} onPress={() => router.push('/missions/submit')} />
+      <Pill label="Upload a video" icon={Upload} onPress={() => router.navigate('/upload')} />
     </View>}
     {!!previews.length && <View style={{ gap: space.sm }}><Label style={ui.heading}>Your videos</Label><DemoVideos videos={previews} /></View>}
     {USE_MOCKS && <Label style={ui.small}>Multicam demo · Sample playback</Label>}

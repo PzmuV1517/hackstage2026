@@ -2,7 +2,7 @@ import type {
   AgreementDocument, Challenge, ChallengeList, DeviceSession, HistoricalAgreement, ProfileEdit,
   ReplayMoment, Redemption, Reward, RewardOffer, RewardStore, Voucher,
   Acceptance, ActivityBucket, Clip, ClipEdit, Dashboard, Festival, ISODate, LibraryClip, LibraryVideo, MapSnapshot, Mission, RightsRequest,
-  Multicam, Performance, Profile, Session, SignIn, SignUp, User, Video, VideoStatus, VisionSettings,
+  Multicam, Performance, Profile, Session, SignIn, SignUp, User, Video, VideoCategory, VideoStatus, VisionSettings,
 } from '../../contract/types';
 import { Platform } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
@@ -173,11 +173,12 @@ export const getMap = (at: ISODate, windowS = 300, signal?: AbortSignal) =>
 export const getActivity = (from: ISODate, to: ISODate, bucketS = 60, signal?: AbortSignal) =>
   request<List<ActivityBucket>>('/activity', activity, { query: { from, to, bucketS }, signal });
 
-export function uploadVideo(file: Blob | { uri: string; name: string; type: string }, missionId?: string) {
+export function uploadVideo(file: Blob | { uri: string; name: string; type: string }, missionId?: string, category?: VideoCategory) {
   const body = new FormData();
   // React Native accepts a file descriptor in place of a browser File.
   body.append('file', file as Blob);
   if (missionId) body.append('missionId', missionId);
+  if (category) body.append('category', category);
   return request('/videos', processing as Video, { method: 'POST', session: 'required', body });
 }
 

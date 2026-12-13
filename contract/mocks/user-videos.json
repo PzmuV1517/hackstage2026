@@ -26,6 +26,8 @@
         }
       ],
       "missionId": null,
+      "category": null,
+      "publicReplay": false,
       "tags": ["crowd", "artist_on_stage", "night", "lasers"]
     },
     {
@@ -43,6 +45,8 @@
       "location": null,
       "segments": [],
       "missionId": null,
+      "category": null,
+      "publicReplay": false,
       "tags": []
     }
   ]

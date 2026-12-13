@@ -81,6 +81,16 @@ export type RejectReason =
   | "moderated"
   | "processing_failed";
 
+export const videoCategories = {
+  artist_performance: "Artist & Performance",
+  crowd_energy: "Crowd & Energy",
+  festival_experience: "Festival Experience",
+  special_moments: "Special Moments",
+  personal_pov: "Personal POV",
+  other: "Other",
+} as const;
+export type VideoCategory = keyof typeof videoCategories;
+
 export interface Video {
   id: string;
   userId: string;
@@ -95,6 +105,7 @@ export interface Video {
   location: { x: number; y: number; source: "metadata" | "apriltag" } | null;
   segments: Segment[];
   missionId: string | null;
+  category?: VideoCategory | null;
   tags: string[]; // from the vision classifier ("crowd", "night", ...); [] until it has run
 }
 
