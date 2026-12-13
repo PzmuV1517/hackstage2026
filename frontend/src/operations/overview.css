@@ -1,0 +1,380 @@
+.ops .overview {
+  display: grid;
+  grid-template-rows: clamp(98px, 12.1vh, 137px) minmax(390px, 1fr) clamp(161px, 19.5vh, 240px);
+  height: 100%;
+  min-height: calc(649px + var(--gap) * 2);
+  gap: var(--gap);
+}
+.ops .indicators,
+.ops .focus,
+.ops .feed,
+.ops .plots {
+  display: grid;
+  gap: var(--gap);
+  min-height: 0;
+  min-width: 0;
+}
+.ops .indicators {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+.ops .metric.box {
+  display: flex;
+  position: relative;
+  align-items: flex-start;
+  justify-content: flex-start;
+  padding: clamp(10px, 1.53vh, 19px) 0.93vw;
+  gap: 0.93em;
+  text-align: left;
+  background: linear-gradient(147deg, #202026, #141419 73%, #20231b);
+  border-radius: 1.04vw;
+  overflow: hidden;
+}
+.ops .metric:nth-child(3),
+.ops .metric:nth-child(5) {
+  background: linear-gradient(150deg, #201e28, #16141d 72%, #231a29);
+}
+.ops .metric:hover {
+  border-color: #b9da7a !important;
+}
+.ops .metric > svg:first-child {
+  margin-top: 0.15em;
+  width: 1.43em;
+  height: 1.43em;
+}
+.ops .metric-title {
+  font-size: 0.91em;
+  white-space: nowrap;
+  letter-spacing: -0.03em;
+}
+.ops .metric strong {
+  display: block;
+  font:
+    clamp(21px, 1.56vw, 34px) / 1.23 SpaceGrotesk,
+    Arial;
+  letter-spacing: -0.04em;
+  margin: 0.02em 0 0.14em;
+}
+.ops .trend {
+  display: flex;
+  flex-direction: column;
+  font-size: 0.92em;
+  line-height: 1.14;
+}
+.ops .trend small {
+  font-size: 0.83em;
+}
+.ops .negative {
+  color: #ff8586;
+}
+.ops .spark {
+  position: absolute;
+  width: 30%;
+  height: 28%;
+  bottom: 16%;
+  right: 7%;
+  overflow: visible;
+}
+.ops .focus {
+  grid-template-columns: minmax(0, 2.57fr) minmax(290px, 1fr);
+}
+.ops .feed {
+  grid-template-rows: minmax(0, 1fr) minmax(0, 1.76fr);
+}
+.ops .feed article,
+.ops .plots article {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 1.45vh var(--pad);
+  gap: 1.2vh;
+  overflow: hidden;
+}
+.ops .events,
+.ops .latest {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+.ops .events button,
+.ops .latest button {
+  justify-content: flex-start;
+  gap: 0.85em;
+  padding: 0 2px;
+  flex: 1;
+  min-height: 0;
+  text-align: left;
+  border-radius: 6px;
+  min-width: 0;
+}
+.ops dialog .events button {
+  min-height: 34px;
+}
+.ops .events span {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ops .events button > small {
+  flex-shrink: 0;
+}
+.ops .events i,
+.ops .ring-row i {
+  width: 0.68em;
+  height: 0.68em;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 8px currentColor;
+  flex: none;
+}
+.ops .latest button + button {
+  border-top: 1px solid #ffffff0f;
+}
+.ops .latest .still {
+  width: 33%;
+  height: 84%;
+  position: relative;
+  overflow: hidden;
+  border-radius: 0.72em;
+  display: grid;
+  place-items: center;
+  background: #101014;
+}
+.ops .still img {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.ops .still span {
+  position: absolute;
+  bottom: 3px;
+  right: 5px;
+  padding: 1px 5px;
+  background: #000c;
+  border-radius: 6px;
+  font-size: 0.84em;
+}
+.ops .latest button > div:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+}
+.ops .latest b {
+  font-size: 0.92em;
+  display: block;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  margin-bottom: 0.39em;
+}
+.ops .latest .row {
+  gap: 0.65em;
+}
+.ops .feed article:nth-child(2) {
+  padding: 1vh 0.92vw;
+  gap: 0.65vh;
+}
+.ops .feed article:nth-child(2) > .row {
+  font-size: 0.95em;
+}
+.ops .plots {
+  grid-template-columns: 1fr 0.95fr 1fr;
+}
+.ops .stack > .plots {
+  min-height: 210px;
+}
+.ops .plots h2 {
+  font-size: 1em;
+}
+.ops .plots article {
+  gap: 0.9vh;
+}
+.ops .plots .row > b {
+  font-size: 1.1em;
+}
+.ops .bars {
+  position: relative;
+  background: repeating-linear-gradient(to top, #ffffff12 0 1px, transparent 1px 25%);
+  margin: 7px 8px 20px 34px;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.ops .bars button {
+  flex: 1;
+  height: 100%;
+  position: relative;
+  align-items: flex-end;
+  border: none;
+  padding: 0;
+  border-radius: 4px;
+}
+.ops .bars i {
+  min-height: 1px;
+  width: 52%;
+  border-radius: 3px 3px 0 0;
+  background: linear-gradient(#c6ff32, #628c11);
+  transition: height 0.3s;
+}
+.ops .bars small,
+.ops .zone-bars,
+.ops .ring-row button {
+  font-size: 0.8em;
+}
+.ops .bars button small {
+  position: absolute;
+  top: 104%;
+  white-space: nowrap;
+}
+.ops .axis {
+  position: absolute;
+  right: calc(100% + 10px);
+  top: -6px;
+  bottom: -6px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  text-align: right;
+}
+.ops .ring-row {
+  display: flex;
+  align-items: center;
+  gap: 6%;
+  min-height: 0;
+  flex: 1;
+}
+.ops .ring {
+  border-radius: 50%;
+  aspect-ratio: 1;
+  height: 100%;
+  max-width: 38%;
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.ops .ring > div {
+  border-radius: 50%;
+  background: #15161b;
+  width: 76%;
+  height: 76%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  text-align: center;
+}
+.ops .ring strong {
+  font-size: 1.34em;
+}
+.ops .ring small {
+  font-size: 0.74em;
+}
+.ops .ring-row > div + div {
+  flex: 1;
+}
+.ops .ring-row button {
+  width: 100%;
+  height: 3.3vh;
+  padding: 0 0.2em;
+  justify-content: flex-start;
+}
+.ops .ring-row button span {
+  margin-left: auto;
+}
+.ops .zone-bars {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  flex: 1;
+}
+.ops .zone-bars button {
+  display: grid;
+  grid-template-columns: 25% 1fr 13%;
+  text-align: left;
+  align-items: center;
+  padding: 0;
+  height: 20%;
+  min-height: 20px;
+  gap: 6px;
+}
+.ops .zone-bars span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ops .zone-bars span + progress + span {
+  text-align: right;
+}
+.ops .zone-bars progress {
+  height: 0.82em;
+}
+@media (max-width: 1400px) {
+  .ops .metric.box {
+    gap: 0.55em;
+    padding-left: 0.73vw;
+  }
+  .ops .metric-title {
+    font-size: 0.94em;
+  }
+  .ops .feed article {
+    padding: 10px 12px;
+  }
+  .ops .events span small {
+    display: none;
+  }
+  .ops .spark {
+    width: 28%;
+  }
+}
+@media (max-width: 1100px) {
+  .ops .overview {
+    height: auto;
+    grid-template-rows: auto auto auto;
+  }
+  .ops .indicators {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .ops .metric.box {
+    padding: 12px;
+    border-radius: 14px;
+  }
+  .ops .focus {
+    grid-template-columns: 1fr;
+  }
+  .ops .feed {
+    grid-template-columns: 0.9fr 1.1fr;
+    grid-template-rows: 235px;
+  }
+  .ops .plots {
+    grid-template-columns: repeat(2, 1fr);
+    grid-auto-rows: 182px;
+  }
+  .ops .plots article:last-child {
+    grid-column: 1/-1;
+  }
+}
+@media (max-width: 650px) {
+  .ops .indicators {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .ops .metric.box {
+    padding: 10px;
+    gap: 5px;
+  }
+  .ops .metric-title {
+    font-size: 11px;
+  }
+  .ops .metric > svg:first-child {
+    width: 14px;
+  }
+  .ops .feed,
+  .ops .plots {
+    grid-template-columns: 1fr;
+  }
+  .ops .feed {
+    grid-template-rows: 180px 300px;
+  }
+  .ops .feed article:nth-child(2) {
+    padding: 12px;
+  }
+}

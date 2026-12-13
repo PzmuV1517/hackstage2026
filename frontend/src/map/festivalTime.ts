@@ -12,17 +12,24 @@ export function festivalTime(ms: number, reference: string) {
   return new Date(local).toISOString().slice(0, 19) + offset;
 }
 
-// DEMO_NOW advances from the API worker's start. The contract has no clock endpoint.
+// An explicit server clock takes precedence. Older servers only return mission windows.
 // Without a launch timestamp, start at the configured replay and align to the first
 // observed mission tick. Repeated polls of the same tick must never rewind the clock.
 let observedAt = performance.now();
 let festivalMs = replayTime ? Date.parse(replayTime) : 0;
 let lastTick: number | undefined;
 let anchored = false;
+let frozen = false;
 
-export function syncFestivalClock(items: Mission[], serverDate: string | null) {
+export function syncFestivalClock(items: Mission[], serverDate: string | null, eventTime?: string, paused = false) {
   if (!replayTime) return;
   const now = performance.now();
+  frozen = paused;
+  if (eventTime && Number.isFinite(Date.parse(eventTime))) {
+    festivalMs = Date.parse(eventTime);
+    observedAt = now;
+    return;
+  }
   const serverMs = Date.parse(serverDate ?? '');
   if (!anchored && Number.isFinite(startedAt)) {
     festivalMs = Date.parse(replayTime) + Math.max(0, (Number.isFinite(serverMs) ? serverMs : Date.now()) - startedAt);
@@ -30,7 +37,7 @@ export function syncFestivalClock(items: Mission[], serverDate: string | null) {
     anchored = true;
   }
   if (!items.length) return;
-  const tick = Math.max(...items.map(m => Date.parse(m.startsAt)));
+  const tick = Math.max(...items.filter(m => !m.instructions).map(m => Date.parse(m.startsAt)));
   if (!Number.isFinite(tick) || tick === lastTick) return;
   const current = festivalMs + now - observedAt;
   // The backend generates a fresh set every ten minutes, also after a worker restart.
@@ -42,5 +49,5 @@ export function syncFestivalClock(items: Mission[], serverDate: string | null) {
 }
 
 export function festivalNow() {
-  return replayTime ? festivalTime(festivalMs + performance.now() - observedAt, replayTime) : new Date().toISOString();
+  return replayTime ? festivalTime(festivalMs + (frozen ? 0 : performance.now() - observedAt), replayTime) : new Date().toISOString();
 }

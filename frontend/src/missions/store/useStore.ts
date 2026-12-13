@@ -9,7 +9,7 @@ import { previewStore } from './demo';
 
 export function useStore({ watch = false, earnings }: { watch?: boolean; earnings?: number } = {}) {
   const account = useAccount();
-  const owner = account?.user?.id ?? (account && USE_MOCKS ? 'guest' : '');
+  const owner = account?.user?.id ?? (account ? 'guest' : '');
   const focused = useIsFocused();
   const [result, setResult] = useState<{ owner: string; data?: RewardStore; error?: string }>();
   const pending = useRef<AbortController | null>(null);

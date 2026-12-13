@@ -15,7 +15,7 @@ type Props = { item: Objective };
 
 export function MissionCover({ item, expanded, featured }: Props & { expanded?: boolean; featured?: boolean }) {
   const challenge = item.kind === 'tiktok' ? item.challenge : undefined;
-  const reward = item.kind === 'preview' ? item.reward : challenge?.claim?.status === 'passed' ? challenge.claim.points : challenge?.points;
+  const reward = item.kind === 'preview' ? item.reward : challenge?.claim?.status === 'passed' ? challenge.claim.points : item.kind === 'location' ? item.site.mission.points : challenge?.points;
   const badge = featured ? 'FEATURED' : item.kind === 'preview' ? item.badge : challenge?.kind === 'qr' ? 'QR' :
     challenge?.brand ? 'SPONSORED' : challenge ? 'TIKTOK' : 'ON SITE';
   return <View style={{ width: '100%', aspectRatio: expanded ? 1.86 : featured ? 2.4 : 2.9, backgroundColor: '#17101e' }}>
@@ -60,10 +60,11 @@ export function Metadata({ item }: Props) {
 }
 
 export function Accept({ item, inCard = false }: Props & { inCard?: boolean }) {
-  const { update } = useObjectives();
+  const { update, signedOut } = useObjectives();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   async function accept() {
+    if (signedOut) return router.navigate('/profile');
     if (busy || item.kind !== 'tiktok' || item.challenge.claim) return;
     setBusy(true);
     setError('');

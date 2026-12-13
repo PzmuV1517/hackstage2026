@@ -31,6 +31,8 @@ export const USE_MOCKS = __DEV__ && process.env.EXPO_PUBLIC_USE_MOCKS === 'true'
 const base = process.env.EXPO_PUBLIC_API_URL?.replace(/\/+$/, '') || (__DEV__ ? 'http://localhost:8000' : undefined);
 const web = Platform.OS === 'web';
 const sessionKey = 'crowdly.session';
+let signedIn = false;
+export function setAuthenticated(value: boolean) { signedIn = value; }
 let onExpired: (() => void) | undefined;
 
 export function onSessionExpired(handler: () => void) {
@@ -59,7 +61,11 @@ export class ApiError extends Error {
 // Only non-account development fixtures may bypass the network.
 async function request<T>(path: string, fixture: T, options: Options = {}): Promise<T> {
   if (USE_MOCKS && !options.session) return fixture;
-  const sessionMode = options.session ?? 'required';
+  const browse = !options.method && !signedIn && (
+    ['/performances','/map','/activity','/missions','/challenges','/replay','/rewards'].includes(path) ||
+    /^\/videos\/[^/]+$/.test(path) || /^\/song-plays\/[^/]+\/multicam$/.test(path));
+  if (browse) path = '/public' + path;
+  const sessionMode = browse || path === '/festival' ? 'start' : options.session ?? 'required';
   if (!base || (!__DEV__ && !base.startsWith('https://'))) throw new ApiError('Set EXPO_PUBLIC_API_URL to connect to the server.');
   const query = new URLSearchParams();
   for (const [key, value] of Object.entries(options.query ?? {})) {
@@ -96,13 +102,19 @@ async function request<T>(path: string, fixture: T, options: Options = {}): Prom
   const data = await response.json().catch(() => null);
   if (!response.ok) throw new ApiError(data?.error ?? `Request failed (${response.status})`, response.status, data?.code);
   if (data === null) throw new ApiError('Invalid response from Crowdly.', response.status);
-  if (path === '/missions') syncFestivalClock(data.items, response.headers.get('date'));
+  if (path === '/missions' || path === '/public/missions') {
+    syncFestivalClock(data.items, response.headers.get('date'), data.eventTime, data.frozen);
+  }
   return data;
 }
 
 const id = encodeURIComponent;
 function accountRequest<T>(path: string, options: Options = {}) {
   return request<T>(path, undefined as T, { session: 'required', ...options });
+}
+
+export function operations<T>(endpoint: string, query: Options['query'] = {}, body?: Record<string, unknown>, signal?: AbortSignal) {
+  return accountRequest<T>('/operations/' + endpoint, { method: body ? 'POST' : undefined, query, body, signal });
 }
 
 export async function authenticate(body: SignIn | SignUp): Promise<Profile> {
@@ -142,6 +154,10 @@ export const getUserVideos = (userId: string) =>
   request<List<LibraryVideo>>(`/users/${id(userId)}/videos`, { items: [] }, { session: 'required' });
 export const getUserClips = (userId: string) =>
   request<List<LibraryClip>>(`/users/${id(userId)}/clips`, { items: [] }, { session: 'required' });
+export const shareReplay = (video: string, visible: boolean) =>
+  accountRequest<{ public: boolean }>('/videos/' + id(video) + '/sharing', { method: 'PUT', body: { public: visible } });
+export const submitRecording = (video: string, mission: string) =>
+  accountRequest<Video>('/videos/' + id(video) + '/mission', { method: 'POST', body: { mission } });
 export const deleteMedia = (kind: 'videos' | 'clips', mediaId: string) =>
   request(`/${kind}/${id(mediaId)}`, undefined, { method: 'DELETE', session: 'required' });
 export async function acceptAgreement(body: Acceptance) {

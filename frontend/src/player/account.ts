@@ -1,7 +1,7 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { Platform } from 'react-native';
 import type { Clip, ClipEdit, Profile, SignIn, SignUp } from '../../../contract/types';
-import { acceptAgreement, authenticate, clearNativeSession, createClip, endSession, onSessionExpired, restoreSession } from '../api';
+import { setAuthenticated, acceptAgreement, authenticate, clearNativeSession, createClip, endSession, onSessionExpired, restoreSession } from '../api';
 import type { Recording } from './recording';
 
 export type Preview = { id: string; uri: string; name: string; seconds?: number; captured?: string };
@@ -19,6 +19,7 @@ let restoring: Promise<void> | undefined;
 const listeners = new Set<() => void>();
 
 function publish(value: Account) {
+  setAuthenticated(!!value.user);
   account = value;
   listeners.forEach(listener => listener());
 }

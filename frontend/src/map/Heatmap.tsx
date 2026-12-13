@@ -51,18 +51,18 @@ function indexedImage(width: number, height: number, bytes: Uint8Array) {
   return uri;
 }
 
-function heatField(points: Point[], radius = 44) {
+function heatField(points: (Point & { weight?: number })[], radius = 44) {
   const step = 6;
   const w = W / step, h = H / step;
   const field = new Float32Array((w + 1) * h);
   let peak = 2;
-  for (const { x, y } of points) {
+  for (const { x, y, weight = 1 } of points) {
     const reach = 3 * radius;
     for (let j = Math.max(0, Math.floor((y - reach) / step)); j < Math.min(h, (y + reach) / step); j++) {
       for (let i = Math.max(0, Math.floor((x - reach) / step)); i < Math.min(w, (x + reach) / step); i++) {
         const d2 = ((i + 0.5) * step - x) ** 2 + ((j + 0.5) * step - y) ** 2;
         const index = j * (w + 1) + i + 1; // first byte of every scanline is the PNG filter
-        field[index] += Math.exp(-d2 / (2 * radius * radius));
+        field[index] += weight * Math.exp(-d2 / (2 * radius * radius));
         peak = Math.max(peak, field[index]);
       }
     }

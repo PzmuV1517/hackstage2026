@@ -56,12 +56,12 @@ function Summary() {
   const narrow = useWindowDimensions().width < 375;
   const tile = [styles.surface, ui.row, { height: 70, paddingHorizontal: narrow ? 9 : 10, gap: narrow ? 6 : 7 }];
   return <View style={[ui.row, { marginTop: -23 }]}>
-    <Press accessibilityLabel="Rewards Store" accessibilityHint={data && data.available + ' points'}
+    <Press accessibilityLabel="Rewards Store" accessibilityHint={signedOut ? 'Browse offers' : data && data.available + ' points'}
       style={[...tile, { flex: 1.2 }]} onPress={() => router.push('/missions/store')}>
       <CreditsIcon size={narrow ? 25 : 33} />
       <View style={{ flex: 1 }}>
-        {data ? <CreditCounter value={data.available} /> : <Label style={styles.section}>{signedOut ? 'Sign in' : '—'}</Label>}
-        <Label style={styles.small}>{data?.demo ? 'Store · Demo pts' : 'Store · Points'}</Label>
+        {data && !signedOut ? <CreditCounter value={data.available} /> : <Label style={styles.section}>{signedOut ? 'Store' : '—'}</Label>}
+        <Label style={styles.small}>{signedOut ? 'Browse offers' : data?.demo ? 'Store · Demo pts' : 'Store · Points'}</Label>
       </View>
       {!narrow && <ChevronRight color={color.secondary} size={15} />}
     </Press>
@@ -89,12 +89,12 @@ export default function Missions() {
   const visible = featured ? [featured, ...rows.filter(row => row !== featured)] : rows;
   const complete = items.filter(item => item.group === 'Completed').length;
   const narrow = useWindowDimensions().width < 426;
-  const loading = (!local.items && !local.error) || (!signedOut && !error && !list);
+  const loading = (!local.items && !local.error) || (!error && !list);
   return <ScrollView style={ui.fill} contentContainerStyle={[styles.page, { gap: 14 }]} showsVerticalScrollIndicator={false}
     refreshControl={<RefreshControl refreshing={local.refreshing} onRefresh={reload} tintColor={color.accent} />}>
     <Hero />
     <Summary />
-    {signedOut && <LinkRow label="Sign in for TikTok missions" onPress={() => router.push('/missions/tiktok')} />}
+    {signedOut && <LinkRow label="Sign in for TikTok missions" onPress={() => router.push('/profile')} />}
     {!!local.error && <Notice retry={reload}>{local.error}</Notice>}
     {!!error && <Notice retry={reload}>{error}</Notice>}
     <View style={[ui.row, { gap: 12 }]}>

@@ -1,5 +1,6 @@
 import { Redirect, Slot, router, usePathname } from 'expo-router';
-import { View } from 'react-native';
+import { Workspace } from '../../src/operations/Surface';
+import { Platform, View } from 'react-native';
 import { Button, Label, Wordmark } from '../../src/components/UI';
 import { useAccount } from '../../src/player/account';
 import { color, space, ui } from '../../src/theme';
@@ -16,6 +17,9 @@ export default function OrganizerLayout() {
   if (rewards ? !data || data.role === 'attendee' : account.user.role === 'user') return <Redirect href="/profile" />;
   const admin = account.user.role === 'admin';
   if (!admin && path === '/organizer/inference') return <Redirect href="/organizer" />;
+  if (Platform.OS === 'web' && account.user.role !== 'user') {
+    return <Workspace key={account.user.id} user={account.user}><Slot /></Workspace>;
+  }
   return <View style={ui.fill}>
     <View style={[ui.between, { padding: space.lg }]}>
       <Wordmark compact />

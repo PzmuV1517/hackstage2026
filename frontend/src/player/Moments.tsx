@@ -5,7 +5,7 @@ import { useVideoPlayer, VideoView } from 'expo-video';
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withSpring } from 'react-native-reanimated';
 import { Clapperboard, Film, Play, Plus, Scissors, Trash2, Video } from 'lucide-react-native';
 import type { LibraryClip, LibraryVideo } from '../../../contract/types';
-import { deleteMedia, USE_MOCKS } from '../api';
+import { shareReplay, deleteMedia, USE_MOCKS } from '../api';
 import { Press, spring } from '../components/AnimatedTabs';
 import { Button, Label, Pending } from '../components/UI';
 import { color, fonts, radius, space, ui } from '../theme';
@@ -131,6 +131,16 @@ function Viewer({ item, close, refresh }: { item: Moment; close: () => void; ref
         <Delivery url={item.url} />
       </>}
       {'segments' in item && <VideoStatus video={item} />}
+      {'segments' in item && !USE_MOCKS && (item.status === 'accepted' || item.publicReplay) && <>
+        <Label style={ui.small}>Public Replay lets guests see your preview, username and map pin. Only share if permitted. Existing signed links expire separately.</Label>
+        <Button disabled={busy} onPress={async () => {
+          setBusy(true);
+          try { await shareReplay(item.id, !item.publicReplay); close(); refresh(); }
+          catch (e) { setError(e instanceof Error ? e.message : 'Sharing failed.'); }
+          finally { setBusy(false); }
+        }}><Label style={{ color: color.accent }}>{item.publicReplay ? 'Remove from public Replay' : 'Allow public Replay'}</Label></Button>
+        {!!error && <Label accessibilityRole="alert">{error}</Label>}
+      </>}
       {(!('status' in item) || item.status !== 'processing') &&
         <Button style={ui.row} onPress={() => ask(true)}>
           <Trash2 size={17} color={color.sponsor} /><Label style={{ color: color.sponsor }}>{clip ? 'Delete stitch' : 'Delete video'}</Label>

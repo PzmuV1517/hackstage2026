@@ -20,7 +20,7 @@ const layers = [
   require('./assets/terrain.jpg'), require('./assets/paths.png'),
   require('./assets/structures.png'), require('./assets/lighting.png'),
 ];
-const Ground = memo(function Ground() {
+export const Ground = memo(function Ground() {
   return <>{layers.map((source, i) => <Image key={i} source={source} resizeMethod="scale"
     resizeMode="stretch" style={[StyleSheet.absoluteFill, { width: W, height: H }]} />)}</>;
 });

@@ -151,6 +151,56 @@ The active QR payload is the opaque server-issued code. Keep it out of URLs, log
 
 For integration tests, install the backend test extra, migrate a disposable PostGIS database with a name ending in `_store_test`, set `STORE_TEST_DATABASE_URL` to that database and run `python -m unittest -v test_rewards` inside `backend/`. The suite creates test accounts and offers using the API.
 
+## Guest browsing and festival operations
+
+The authenticated routes above retain their session requirements. Guests may use `GET /api/festival` and the following GET paths under `/api/public`. They accept the same query parameters as their authenticated equivalents.
+
+- `/map`, `/activity`, `/replay`, `/videos/{id}` and `/song-plays/{id}/multicam` include only accepted previews from the current festival with an active contributor, current consent and explicit owner permission for public Replay. Public video responses omit personal IDs, precise recording and upload timestamps, tags and mission links. Public positions use normalized map coordinates. A song without public cameras returns 404.
+- `/performances` supplies the timetable with empty standalone audio URLs. The multicam player can request signed audio for an eligible moment.
+- `/missions`, `/challenges` and `/rewards` expose objectives and the active catalog without personal progress, connected accounts, balances or vouchers. Zero-valued guest wallet fields convey no spending authority. Mutating a mission, spending points and accessing a personal library require authentication.
+- Both mission feeds may include `eventTime` and `frozen` alongside `items` for development replay. Field missions additionally return instructions, points and the contributor's current review status.
+
+The owner's video list includes `publicReplay`. Use `PUT /api/videos/{id}/sharing` with `{public: boolean}` to opt in or withdraw permission. New videos default to private for guests. Withdrawal prevents new signed links. Existing signed links expire separately. Use `POST /api/videos/{id}/mission` with `{mission: string}` to associate an approved, unassigned upload with an open field mission. New uploads continue to accept multipart `missionId`. Both require current content consent.
+
+### Command Center
+
+See [operations.ts](./operations.ts) for response types. All routes below are under `/api/operations`. The server enforces moderator or administrator MFA and sends private, non-cacheable responses. Every request except catalog requires the authorized `event` identifier. This deployment manages one active festival, `current`. Server-side `FESTIVAL_ARCHIVES` may specify a JSON array of records with `id`, `name`, `startsAt`, `endsAt`, `timezone` and an `operators` list of authorized account IDs. Only listed operators can read that archive. Archive media must match both festival name and start. Archives never allow mutation or downloads. Active-only figures and map data are unavailable there.
+
+Reporting GETs use `range=all|day|week|festival|custom`. All activity is the default. Day and week are rolling intervals. Custom requires offset-aware `since` and `until` with a minimum interval of one minute. Endpoints use inclusive starts and exclusive ends. Pages use a zero-based `offset` and return 12 records plus a total. Signed previews expire. Refetch the authorized resource to renew them.
+
+| GET path | Additional filters | Result |
+| --- | --- | --- |
+| `/catalog` | None | `Catalog` with editions and configured capabilities |
+| `/snapshot` | Reporting period | `Snapshot` with indicators, activity, recent uploads, map cells, locations, schedule, mission and inventory aggregates |
+| `/library` | `search`, `artist`, `stage`, `zone`, `performance`, `mission`, `video`, `contributor`, `status`, `hd`, `sort=newest\|oldest\|duration\|capture`, `offset` | `Page<Footage>` |
+| `/download/{vid}` | Reporting period | Admin only, approved licensed preview URL valid for 60 seconds |
+| `/submissions` | `mission`, `offset` | `Page<Review>` |
+| `/receipts` | `status=active\|used\|expired`, `offset` | `Page<Receipt>` without voucher secrets |
+| `/people` | `search`, `filter=registered\|contributors\|completed\|disabled`, `offset` | `Page<Attendee>` |
+| `/history` | `member`, `offset` | `Page<History>` |
+| `/staff` | Current event, admin only | Staff usernames, roles, Store access and enrollment flags |
+| `/sponsors`, `/reels` | Reporting period | `items` of campaigns or approved highlight collections |
+
+All POSTs below require admin access except moderation. Store catalog edits, redemptions and validation keep the independent Store allowlists, transaction rules and endpoints above.
+
+| POST path | Body and effect |
+| --- | --- |
+| `/moderation` | `{ids, approved, reason}` for 1–50 recordings, moderator or admin. Processing failures and missing licenses cannot be overridden. |
+| `/missions` | `{title, instructions, site, startsAt, endsAt, points, enabled, safe: true}`. Supply `id` and `version` to edit. Public activity areas only, 0–500 points, minimum 30 minutes inside the festival. Submitted terms are locked. |
+| `/review` | `{video, approved, reason}`. Approval requires licensed footage by another contributor inside the specified time and zone. The decision and unique passed claim commit together. |
+| `/program` | Optional existing `id` with `{category, name, x, y, kind?}` for stage or place, or `{category: "performance", artist, stageId, startsAt, endsAt}`. Preserves reference tracks and rejects time overlaps. |
+| `/sponsors` | Optional existing `id` with `{name, description, startsAt, endsAt, missions, rewards}`. Arrays contain distinct existing IDs. |
+| `/reels` | `{title, picks: [{video, start, end}]}`. Up to 50 authorized intervals in seconds. Saves an ordered collection without exporting or transferring advertising rights. |
+| `/access` | `{member, disable, reason}`. Revokes sessions. Can restore only organizer-suspended attendees. Privileged and Store accounts are excluded. |
+
+Unknown editions and disallowed actions return 403. Missing resources return 404, stale revisions and duplicate decisions return 409, invalid constraints return 422. The existing `/api/dashboard` diagnostics cover all activity at the active event and include optional `demo` and `vision` flags.
+
+### Measurement rules
+
+Registration uses attendee creation time. Contribution counts distinct uploaders. Upload, approval, location and coverage figures group by upload receipt time. The program and mission windows use festival time. Importing historical recordings today counts as uploads today. Each KPI compares the previous equal-length interval and includes 12 buckets. No percentage is defined for a zero baseline. Zones use the nearest mapped site. Stage attribution prioritizes recognized performances, then the nearest stage. Recording activity measures media coverage only.
+
+Completed missions use the time of a passed claim. Migration `0009` leaves unknown legacy completion dates absent and reports their count. A participation is one contributor per objective, measured at challenge acceptance or on-site submission. Completion rates follow that cohort. Redemptions count voucher issues and points debited. Voucher usage rates use that issuance cohort. Campaign totals intersect the campaign window with the selected reporting period.
+
 ## TikTok challenges
 
 Users post **natively on TikTok** with the challenge's hashtags (copy them in the app). On "I posted it" the server reads the user's own TikTok posts (through Zernio), takes the newest one carrying **every** hashtag of the challenge and posted after accepting, and asks the vision classifier whether it fulfils the challenge. `passed` pays `points`; afterwards every 1,000 TikTok views adds 10 points (`viewPoints`, at most 200 per post, refreshed about hourly). A TikTok post counts for one claim only.
