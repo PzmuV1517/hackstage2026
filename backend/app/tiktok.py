@@ -146,6 +146,21 @@ def fake_verify(claim_id):
       f"Verified: {challenge['description']}", challenge["points"], claim_id)
 
 
+def verify_upload(claim_id, clip):
+    """Background task for a mission checked without TikTok: the VLM judges the video uploaded from the device.
+    Same points as through TikTok, no views bonus (there is no post)."""
+    challenge = CHALLENGES[one("SELECT challenge_id FROM claims WHERE id = %s", claim_id)["challenge_id"]]
+    try:
+        passed, reason = judge(clip, challenge)
+        q("UPDATE claims SET status = %s, reason = %s, points = %s WHERE id = %s",
+          "passed" if passed else "failed", reason, challenge["points"] if passed else 0, claim_id)
+    except Exception as e:
+        log.exception("verify_upload %s failed", claim_id)
+        q("UPDATE claims SET status = 'not_found', reason = %s WHERE id = %s", f"Couldn't check the video right now ({e}). Try again.", claim_id)
+    finally:
+        Path(clip).unlink(missing_ok=True)
+
+
 def verify(claim_id, clip=None):
     """Background task after "I posted it": find the TikTok post, judge it, pay the points.
     clip: the video the user says they posted (TikTok never hands out the file, only the cover). It is judged

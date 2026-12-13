@@ -121,9 +121,9 @@ export function UploadForm({ mission }: { mission?: ReturnType<typeof useObjecti
     setBusy('submitting');
     try {
       if (challenge) {
-        if (!canSubmit(challenge.claim) || !mission?.list?.tiktok.connected) return;
+        if (!canSubmit(challenge.claim) || (!mission?.list?.tiktok.connected && !clip)) return;
         const result = await claimChallenge(challenge.id, clip?.file);
-        mission.update(result);
+        mission?.update(result);
         if (mounted.current && navigation.isFocused()) router.replace({ pathname: '/missions/verification', params: { challengeId: challenge.id } });
       } else if (clip && user) {
         if (USE_MOCKS) {
@@ -167,8 +167,7 @@ export function UploadForm({ mission }: { mission?: ReturnType<typeof useObjecti
     return <LinkRow label={challenge.claim ? 'View verification' : 'View mission'}
       onPress={() => router.replace({ pathname: challenge.claim ? '/missions/verification' : '/missions/detail', params })} />;
   }
-  if (challenge && !mission?.list?.tiktok.connected) return <Pill label="Connect TikTok" onPress={() =>
-    router.push({ pathname: '/missions/tiktok', params: { challengeId: challenge.id } })} />;
+  const viaTikTok = !!mission?.list?.tiktok.connected;  // without TikTok the video itself is checked
   if (location && location.status !== 'Available') return <Notice>{location.mission.completed
     ? 'You’ve already completed this mission.' : 'This mission is outside its recording window.'}</Notice>;
   if (!challenge && !user && !USE_MOCKS) return <ProfileForm />;
@@ -197,7 +196,8 @@ export function UploadForm({ mission }: { mission?: ReturnType<typeof useObjecti
           <Camera size={24} color={color.vip} />
         </View>
         <Label style={styles.section}>{busy === 'picking' ? 'Opening library…' : 'Choose video'}</Label>
-        <Label style={[styles.body, { textAlign: 'center' }]}>{challenge ? 'Select the original video you posted on TikTok.' : 'Select an original recording from your library.'}</Label>
+        <Label style={[styles.body, { textAlign: 'center' }]}>{!challenge ? 'Select an original recording from your library.' :
+          viaTikTok ? 'Select the original video you posted on TikTok.' : 'Select a video of you doing the mission. We check it here, no TikTok needed.'}</Label>
       </Press>}
     {clip && location && <CategoryPicker value={category} select={setCategory} disabled={!!busy} />}
     {item && <View style={styles.panel}><Requirements item={item} short /></View>}
@@ -207,7 +207,9 @@ export function UploadForm({ mission }: { mission?: ReturnType<typeof useObjecti
     {!!issue && <Notice>{issue}</Notice>}
     {submitting ? <Progress label={challenge ? 'Sending original for verification…' : 'Uploading video…'} /> :
       !challenge && !user ? <LinkRow label="Sign in to save a preview" onPress={() => router.navigate('/profile')} /> :
-        <Pill label={action} icon={Upload} disabled={!!busy || (!clip && !preloaded)} onPress={submit} />}
+        <Pill label={action} icon={Upload} disabled={!!busy || (!clip && !(preloaded && viaTikTok))} onPress={submit} />}
+    {challenge && !viaTikTok && <LinkRow label="Post it on TikTok instead (views earn bonus points)" onPress={() =>
+      router.push({ pathname: '/missions/tiktok', params: { challengeId: challenge.id } })} />}
     {agreement && <AgreementPrompt close={() => showAgreement(false)} />}
   </>;
 }
