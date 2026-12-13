@@ -6,6 +6,9 @@ import { Blank, Dialog, Numbers, Pages, Waiting, fmt, nav, rate, useDesk, useLis
 import { dates, ScheduleFields } from './Manage';
 import { Charts } from './Overview';
 
+// Development demo (EXPO_PUBLIC_ORGANIZER_OPEN=1): the inference tools open without an account.
+const OPEN = process.env.EXPO_PUBLIC_ORGANIZER_OPEN === '1';
+
 type Editing = { category: 'performance'; show?: Performance } | { category: 'stage' | 'place'; site?: Place };
 function ProgramEditor({ edit, close }: { edit: Editing; close: () => void }) {
   const { data, edition } = useDesk();
@@ -585,13 +588,13 @@ export function Preferences() {
           </p>
         </article>
       )}
-      {!edition.readOnly && user.role !== 'user' && (
+      {!edition.readOnly && (user.role !== 'user' || OPEN) && (
         <article className="box stack">
           <h2>Processing and moderation</h2>
           <p>{catalog.vision ? 'Classifier configured' : 'Classifier unavailable · no inference service configured'}</p>
           <div className="row wrap">
-            <button onClick={() => nav('diagnostics')}>Processing diagnostics</button>
-            {canEdit && catalog.vision && <button onClick={() => nav('inference')}>Inference tools</button>}
+            {user.role !== 'user' && <button onClick={() => nav('diagnostics')}>Processing diagnostics</button>}
+            {(canEdit || OPEN) && catalog.vision && <button onClick={() => nav('inference')}>Inference tools</button>}
           </div>
         </article>
       )}
