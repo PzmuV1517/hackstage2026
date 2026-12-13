@@ -13,7 +13,7 @@ import { blocked, period, points } from '../../../../src/missions/store/model';
 import { useAccount } from '../../../../src/player/account';
 import { useStore } from '../../../../src/missions/store/useStore';
 
-const tabs = [{ label: 'All' }, { label: 'Freebies' }, { label: 'Perks' }, { label: 'Discounts' }];
+const tabs = [{ label: 'All' }, { label: 'Gifts' }, { label: 'Upgrades' }, { label: 'Discounts' }];
 const types = [null, 'freebie', 'perk', 'discount'];
 
 function StoreHeader({ data }: { data: RewardStore }) {
@@ -62,7 +62,7 @@ function StoreHeader({ data }: { data: RewardStore }) {
           <Label style={[s.amount, { fontSize: small ? 15 : 17 }]}>{guest ? 'Sign in' : points(data.available)}</Label>
         </Press>
       </View>
-      <Label style={[styles.body, { color: '#e0dde4', fontSize: small ? 13 : 15 }]}>Spend your points on freebies, perks and discounts.</Label>
+      <Label style={[styles.body, { color: '#e0dde4', fontSize: small ? 13 : 15 }]}>Redeem your points for gifts, upgrades and discounts.</Label>
     </View>
   </>;
 }

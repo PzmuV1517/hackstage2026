@@ -18,7 +18,7 @@ import type { Route } from './navigation/Pathfinding';
 
 export const Ground = memo(function Ground() {
   return <Image source={require('./assets/beach-please-2026-clean.png')} resizeMethod="scale"
-    resizeMode="stretch" fadeDuration={0} style={{ width: W, height: H }} />;
+    resizeMode="stretch" fadeDuration={0} style={{ width: W, height: H, opacity: 0.78 }} />;
 });
 
 const symbols = {
@@ -44,7 +44,8 @@ function layout(pins: Pin[], step: number, fit: number, selected?: Pin) {
   const rank = (p: Pin) => matches(p, selected) ? 0 : p.kind === 'stage' ? 1 : p.kind === 'gate' ? 2 :
     p.kind === 'video' ? 3 : p.kind === 'mission' ? 4 : 5 + p.level;
   const sorted = pins.filter(p => matches(p, selected) || !('level' in p) || p.level <= level)
-    .sort((a, b) => rank(a) - rank(b));
+    // Anchor each preview above its topmost recording so the heat stays visible below.
+    .sort((a, b) => rank(a) - rank(b) || (a.kind === 'video' && b.kind === 'video' ? a.y - b.y : 0));
   for (const pin of sorted) {
     const video = pin.kind === 'video';
     if (pin.kind === 'mission' && placed.some(m => m.pin.kind === 'mission' &&

@@ -318,7 +318,7 @@ export function Venue({ full = false }: { full?: boolean }) {
         </button>
       </div>
       <div className="legend" title="Heat shows recording density, never the number of people.">
-        {enabled[0] && <i />}
+        {enabled[0] && <i style={{ background: `linear-gradient(90deg, ${heatmap.palette.join(', ')})` }} />}
         {!heat.length && enabled[0] ? 'No recordings in range' : labels[enabled.lastIndexOf(true)] || 'Venue plan'}
       </div>
       {full && (

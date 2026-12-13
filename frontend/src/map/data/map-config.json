@@ -55,9 +55,10 @@
   "heatmap": {
     "semantic": "recording_activity",
     "label": "Activitate video",
-    "defaultEnabled": false,
-    "suggestedOpacity": 0.3,
-    "selectedMissionOpacity": 0.16,
+    "defaultEnabled": true,
+    "suggestedOpacity": 0.8,
+    "selectedMissionOpacity": 0.35,
+    "palette": ["#394bff", "#00eaff", "#fff52b", "#ff8918", "#ff163e"],
     "normalization": "relative_to_selected_time_window",
     "requestedGridWidth": 192,
     "requestedGridHeight": 128,

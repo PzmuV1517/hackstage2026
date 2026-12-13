@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { router, useLocalSearchParams } from 'expo-router';
 import type { Page, Receipt, Review, Task } from '../../../contract/operations';
+import { categories } from '../missions/store/model';
 import {
   Blank,
   Dialog,
@@ -296,7 +297,7 @@ export function Store() {
             {stock.map((s) => (
               <tr key={s.id}>
                 <td>{s.title}</td>
-                <td>{s.category}</td>
+                <td>{categories[s.category as keyof typeof categories] ?? s.category}</td>
                 <td>{s.location}</td>
                 <td>{s.active ? 'Active' : 'Inactive'}</td>
                 <td>{s.remaining}</td>
