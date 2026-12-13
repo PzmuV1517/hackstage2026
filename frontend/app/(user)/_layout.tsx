@@ -1,16 +1,18 @@
+import type { ReactNode } from 'react';
 import { Redirect, Tabs, usePathname } from 'expo-router';
 import { UserNavigation } from '../../src/components/UserNavigation';
 import { DemoSessionProvider } from '../../src/map/navigation/DemoSession';
 import { useAccount } from '../../src/player/account';
 import { color } from '../../src/theme';
 
-// Existing profile links and Zernio return URLs still target /upload.
-function UploadLink({ params }: { params?: object }) {
+// Zernio's TikTok return URL and old mission links still target /upload; plain /upload is the Upload tab.
+function UploadLink({ params, children }: { params?: object; children: ReactNode }) {
   const { tiktok, missionId } = (params ?? {}) as { tiktok?: string; missionId?: string };
   if (tiktok === 'connected' || tiktok === 'error') {
     return <Redirect href={{ pathname: '/missions/tiktok', params: { tiktok } }} />;
   }
-  return <Redirect href={{ pathname: '/missions/submit', params: missionId ? { missionId } : {} }} />;
+  if (missionId) return <Redirect href={{ pathname: '/missions/submit', params: { missionId } }} />;
+  return children;
 }
 
 export default function UserLayout() {
@@ -24,7 +26,7 @@ export default function UserLayout() {
       screenLayout={({ route, children }) => {
         if (route.name === 'profile/index') return children;
         if (!account.user) return <></>;
-        return route.name === 'upload/index' ? <UploadLink params={route.params} /> : children;
+        return route.name === 'upload/index' ? <UploadLink params={route.params}>{children}</UploadLink> : children;
       }}
       tabBar={props => nested ? null : <UserNavigation {...props} />}>
       <Tabs.Screen name="map/index" />

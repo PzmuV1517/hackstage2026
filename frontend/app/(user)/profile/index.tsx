@@ -53,7 +53,7 @@ function Hub({ user, previews }: { user: Profile; previews: Preview[] }) {
   </Press>}>
     <ProfileCard user={user} counts={library && ready && !error ? [library.videos.length, ready.length, editions.size] : undefined} />
     <StoreLink />
-    <Pill label="Upload a video" icon={Upload} onPress={() => router.push('/missions/submit')} />
+    <Pill label="Upload a video" icon={Upload} onPress={() => router.navigate('/upload')} />
     <Moments videos={USE_MOCKS ? previews : library?.videos} clips={ready} error={error}
       rendering={!!library?.clips.some(c => c.status === 'rendering')} refresh={() => retry(n => n + 1)} />
     {sheet === 'settings' && <AccountSettings user={user} close={() => show(undefined)} review={() => show('agreement')} />}
