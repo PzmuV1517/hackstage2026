@@ -197,7 +197,7 @@ export function UploadForm({ mission }: { mission?: ReturnType<typeof useObjecti
         </View>
         <Label style={styles.section}>{busy === 'picking' ? 'Opening library…' : 'Choose video'}</Label>
         <Label style={[styles.body, { textAlign: 'center' }]}>{!challenge ? 'Select an original recording from your library.' :
-          viaTikTok ? 'Select the original video you posted on TikTok.' : 'Select a video of you doing the mission. We check it here, no TikTok needed.'}</Label>
+          viaTikTok ? 'Select the video you posted on TikTok. Not posted? We check this video directly.' : 'Select a video of you doing the mission. We check it here, no TikTok needed.'}</Label>
       </Press>}
     {clip && location && <CategoryPicker value={category} select={setCategory} disabled={!!busy} />}
     {item && <View style={styles.panel}><Requirements item={item} short /></View>}
