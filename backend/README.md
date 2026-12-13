@@ -28,7 +28,7 @@ From `frontend/`, run `npm ci` and `npm run web` with `EXPO_PUBLIC_API_URL=http:
 ### Updating a local stack from before PR #38
 
 - Add the new settings from `.env.example` to `.env`. An existing database volume keeps `POSTGRES_PASSWORD=hack`; give `S3_KEY`, `S3_SECRET` and `SESSION_SECRET` fresh random values.
-- Accounts with passwords under 15 characters (the old demo accounts) must use **Forgot password**; the link lands in `backend/.mail/`. New demo seeds take `SEED_PASSWORD` (15+ characters).
+- Accounts with passwords under 8 characters must use **Forgot password**; the link lands in `backend/.mail/`. New demo seeds take `SEED_PASSWORD` (8+ characters).
 - `check.py` only runs with `CROWDLY_ENV=development` in the shell: `CROWDLY_ENV=development python3 check.py`.
 - Ports listen on localhost only. To host the demo for the team over Tailscale, see `docker-compose.tailnet.yml`.
 
@@ -36,7 +36,7 @@ From `frontend/`, run `npm ci` and `npm run web` with `EXPO_PUBLIC_API_URL=http:
 
 - Registration stores an Argon2id password hash, the current content agreement acceptance and a new session atomically. The welcome email is informational. Failed delivery leaves the account accessible.
 - Email addresses are unconfirmed. A typo or an address owned by someone else can send recovery links to the wrong mailbox. Tell users to supply their own address. Never use an address alone to grant access to existing records or roles. Password reset requests have a 60-second cooldown.
-- Use 15–256 characters for new passwords. The bundled zxcvbn leaked-password dictionary and repetition checks run locally. Supplement it with a current curated `PASSWORD_BLOCKLIST_FILE` containing one SHA-256 digest per line. This offline list has finite coverage.
+- Use 8–256 characters for new passwords. The bundled zxcvbn leaked-password dictionary and repetition checks run locally. Supplement it with a current curated `PASSWORD_BLOCKLIST_FILE` containing one SHA-256 digest per line. This offline list has finite coverage.
 - Each web login rotates the previous cookie. The browser sends the HttpOnly cookie at `/api`, an exact trusted Origin on mutations and `X-Crowdly-Client: web`. Native clients keep the same opaque credential in SecureStore and send it as a bearer token. Only digests persist on the server. Idle and absolute expiry are enforced independently.
 - Change profile, email or password, export JSON or delete only after entering the current password. Email changes take effect immediately, alert the old inbox and invalidate outstanding reset links. Email changes, password recovery and password changes revoke all sessions. The app removes the reset token from the URL and requires the user to enter a new password before consuming the link.
 - Access to private uploads, metadata and rendered clips requires the owner. Every active account can view licensed previews of the configured festival. Account libraries and GPS remain private. Moderators and admins can review media and the dashboard. Only admins manage classifier settings. A signed playback URL is a temporary capability. Treat it as sensitive and refresh the authorized resource when it expires. Previously delivered URLs can work until expiry.
