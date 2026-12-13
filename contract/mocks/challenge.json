@@ -9,6 +9,7 @@
     "#CocaColaSpot"
   ],
   "points": 150,
+  "phase": "pre",
   "claim": {
     "status": "accepted",
     "reason": null,

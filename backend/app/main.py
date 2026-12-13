@@ -452,7 +452,7 @@ def release_interrupted_checks():
 
 def challenge_out(c, claim):
     return {"id": c["id"], "kind": c["kind"], "title": c["title"], "description": c["description"], "brand": c["brand"],
-            "hashtags": c["hashtags"], "points": c["points"],
+            "hashtags": c["hashtags"], "points": c["points"], "phase": c["phase"],
             "claim": claim and {"status": claim["status"], "reason": claim["reason"], "postUrl": claim["post_url"],
                                 "points": claim["points"], "views": claim["views"], "viewPoints": claim["view_points"]}}
 

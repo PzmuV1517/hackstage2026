@@ -207,4 +207,6 @@ Completed missions use the time of a passed claim. Migration `0009` leaves unkno
 
 ## TikTok challenges
 
+Every challenge has a `phase`: `pre` (before the set), `during` or `post` (after it). The app labels missions Pre-set, During set and Post-set; generated on-site missions are always during a set.
+
 Users post **natively on TikTok** with the challenge's hashtags (copy them in the app). On "I posted it" the server reads the user's own TikTok posts (through Zernio), takes the newest one carrying **every** hashtag of the challenge and posted after accepting, and asks the vision classifier whether it fulfils the challenge. `passed` pays `points`; afterwards every 1,000 TikTok views adds 10 points (`viewPoints`, at most 200 per post, refreshed about hourly). A TikTok post counts for one claim only.
