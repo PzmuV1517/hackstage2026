@@ -401,7 +401,7 @@ def dashboard(user=Depends(auth.moderator)):
     cams = {r["song_play_id"]: r["n"] for r in q("""SELECT s.song_play_id, count(DISTINCT s.video_id)::int AS n FROM segments s
                                                     JOIN licensed_videos v ON v.id = s.video_id
                                                     WHERE festival_name=%s AND festival_start=%s GROUP BY 1""", *VISIBILITY)}
-    # ponytail: top moments = busiest minutes by accepted uploads; BE2 can swap in audio-based moments
+    # Top moments = busiest minutes by accepted uploads; BE2 can swap in audio-based moments
     top = q("""SELECT date_trunc('minute', v.captured_at) AS at, count(DISTINCT v.id)::int AS count, min(s.song_play_id) AS "songPlayId"
                FROM licensed_videos v LEFT JOIN segments s ON s.video_id = v.id
                WHERE v.festival_name=%s AND v.festival_start=%s AND v.captured_at IS NOT NULL
@@ -550,7 +550,7 @@ def tiktok_connect(user=Depends(auth.current_user)):
 
 @app.get("/api/tiktok/callback")
 def tiktok_callback(profileId: str = "", accountId: str = "", username: str = "", error: str = ""):
-    # ponytail: trusts Zernio's redirect params (profileId is ours, per user); verify the account with Zernio if abused
+    # Trusts Zernio's redirect params (profileId is ours, per user); verify the account with Zernio if abused
     if not tiktok.KEY or error or not accountId or not one("""UPDATE users SET tiktok_account_id = %s, tiktok_username = %s
                                             WHERE zernio_profile_id = %s RETURNING id""", accountId, username, profileId):
         return RedirectResponse(APP_URL + "/upload?tiktok=error")

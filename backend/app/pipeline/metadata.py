@@ -8,7 +8,7 @@ import re
 import subprocess
 from datetime import datetime, timedelta, timezone
 
-MAX_ACCURACY_M = 200  # ponytail: GPS worse than this can't place a camera on a festival map; tune if too strict
+MAX_ACCURACY_M = 200  # GPS worse than this can't place a camera on a festival map; tune if too strict
 EARLIEST = datetime(2000, 1, 1, tzinfo=timezone.utc)  # catches the 1904 (QuickTime) / 1970 (Unix) zero dates
 TIME_KEYS = ("com.apple.quicktime.creationdate", "creation_time")  # creationdate first: has a timezone, creation_time can be the export time
 LOCATION_KEYS = ("com.apple.quicktime.location.iso6709", "location", "location-eng")  # iOS, Android

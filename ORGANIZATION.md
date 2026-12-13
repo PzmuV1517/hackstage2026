@@ -50,7 +50,6 @@ backend/             FastAPI project — see backend/README.md to run it
   app/pipeline/      run.py sync.py clips.py (BE1) · metadata.py apriltag.py missions.py (BE3) · filter.py (BE2)
   data/songs/        studio tracks <songPlayId>.mp3 (gitignored, share them outside git)
 vision/              video classifier service (BE2): frames → Qwen3-VL on vLLM — see vision/README.md
-AGENTS.md / CLAUDE.md   rules for AI assistants
 ```
 
 ## Frontend ⇄ Backend: how FE starts right now
@@ -107,8 +106,8 @@ Rejection order in `run.py`: no metadata and no AprilTag → `missing_metadata` 
 
 - Work only inside your own folders (table above). Before touching someone else's area, ask them.
 - Branches: `<name>/<short-task>`. Never push to `main`. Use small PRs, merged often, and rebase on `main` first.
-- Commits are authored by the human only, with **no co-author / AI attribution lines**.
-- Claude users use the `ponytail` skill. Write only the code that's needed.
+- Commits carry only their author: no co-author lines.
+- Write only the code that's needed.
 
 ## Communication
 

@@ -27,7 +27,7 @@ def song_play(id):
 
 
 def to_map_xy(lat, lng):
-    # ponytail: flat projection, fine for a festival-sized area
+    # Flat projection, fine for a festival-sized area
     b = FESTIVAL["bounds"]
     return (lng - b["west"]) / (b["east"] - b["west"]), (b["north"] - lat) / (b["north"] - b["south"])
 

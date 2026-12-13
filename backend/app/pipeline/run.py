@@ -31,7 +31,7 @@ def reject(video_id, reason):
 
 
 def process_video(video_id, path):
-    # ponytail: runs in FastAPI background tasks; a restart mid-processing leaves the video 'processing'. Add a queue if that bites.
+    # Runs in FastAPI background tasks; a restart mid-processing leaves the video 'processing'. Add a queue if that bites.
     path = Path(path)
     try:
         thumb = path.with_suffix(".jpg")
@@ -65,7 +65,7 @@ def process_video(video_id, path):
         if not ok:
             return reject(video_id, reason)
         if one("""SELECT 1 FROM videos WHERE id <> %s AND status = 'accepted' AND captured_at = %s AND lat = %s AND lng = %s""", video_id, captured, lat, lng):
-            return reject(video_id, "duplicate")  # ponytail: same time+place = same file; perceptual hashing if re-encodes get through
+            return reject(video_id, "duplicate")  # Same time+place = same file; perceptual hashing if re-encodes get through
 
         # No song match is fine: the video still counts for the map and Replay (as its own moment), just not for multicam.
         segments = [s for s in sync_segments(path, captured) if s["songPlayId"] in SONG_PLAYS]
