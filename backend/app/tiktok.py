@@ -146,6 +146,24 @@ def fake_verify(claim_id):
       f"Verified: {challenge['description']}", challenge["points"], claim_id)
 
 
+def settle(claim_id, challenge, passed, reason):
+    q("UPDATE claims SET status = %s, reason = %s, points = %s WHERE id = %s",
+      "passed" if passed else "failed", reason, challenge["points"] if passed else 0, claim_id)
+
+
+def verify_upload(claim_id, clip):
+    """Background task for a mission checked without TikTok: the VLM judges the video uploaded from the device.
+    Same points as through TikTok, no views bonus (there is no post)."""
+    challenge = CHALLENGES[one("SELECT challenge_id FROM claims WHERE id = %s", claim_id)["challenge_id"]]
+    try:
+        settle(claim_id, challenge, *judge(clip, challenge))
+    except Exception as e:
+        log.exception("verify_upload %s failed", claim_id)
+        q("UPDATE claims SET status = 'not_found', reason = %s WHERE id = %s", f"Couldn't check the video right now ({e}). Try again.", claim_id)
+    finally:
+        Path(clip).unlink(missing_ok=True)
+
+
 def verify(claim_id, clip=None):
     """Background task after "I posted it": find the TikTok post, judge it, pay the points.
     clip: the video the user says they posted (TikTok never hands out the file, only the cover). It is judged
@@ -160,6 +178,8 @@ def verify(claim_id, clip=None):
         posts = sync.get("posts") or []
         taken = {r["tiktok_post_id"] for r in q("SELECT tiktok_post_id FROM claims WHERE tiktok_post_id IS NOT NULL AND id <> %s", claim_id)}
         post = next((p for p in posts if p.get("platformPostId") not in taken and matches(p, challenge, c["accepted_at"])), None)
+        if not post and clip:  # no matching post, but they added the video: check it directly (no views bonus)
+            return settle(claim_id, challenge, *judge(clip, challenge))
         if not post:
             reason = f"No new TikTok post with {' '.join(challenge['hashtags'])} yet. Posts can take a minute to appear."
             return q("UPDATE claims SET status = 'not_found', reason = %s WHERE id = %s", reason, claim_id)
@@ -174,8 +194,7 @@ def verify(claim_id, clip=None):
                              "The clip you added doesn't match your TikTok post. Add the same video you posted.", claim_id)
                 path = clip
             passed, reason = judge(path, challenge) if path else (False, "The post has no video or cover we can check.")
-        q("UPDATE claims SET status = %s, reason = %s, points = %s WHERE id = %s",
-          "passed" if passed else "failed", reason, challenge["points"] if passed else 0, claim_id)
+        settle(claim_id, challenge, passed, reason)
     except Exception as e:
         log.exception("verify %s failed", claim_id)
         q("UPDATE claims SET status = 'not_found', reason = %s WHERE id = %s", f"Couldn't check TikTok right now ({e}). Try again.", claim_id)

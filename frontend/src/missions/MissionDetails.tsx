@@ -121,7 +121,10 @@ function Actions({ item }: { item: Objective }) {
   return <View style={{ gap: 11 }}>
     {claim.status !== 'accepted' && <Notice>{claim.reason || item.status}</Notice>}
     {!!error && <Notice>{error}</Notice>}
-    {!list?.tiktok.connected ? <Pill label="Connect TikTok" onPress={connect} /> : <>
+    {!list?.tiktok.connected ? <>
+      <Pill label="Connect TikTok" onPress={connect} />
+      <Pill secondary icon={Upload} label="Check a video from my device" onPress={submit} />
+    </> : <>
       <Pill label="Open TikTok" secondary icon={ExternalLink} onPress={() =>
         openPost('https://www.tiktok.com/upload').catch(e => setError(message(e)))} />
       <Pill icon={Send} label={claim.status === 'accepted' ? 'I posted it' : 'Retry verification'} onPress={submit} />
