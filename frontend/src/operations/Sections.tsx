@@ -585,7 +585,7 @@ export function Preferences() {
           </p>
         </article>
       )}
-      {!edition.readOnly && (
+      {!edition.readOnly && user.role !== 'user' && (
         <article className="box stack">
           <h2>Processing and moderation</h2>
           <p>{catalog.vision ? 'Classifier configured' : 'Classifier unavailable · no inference service configured'}</p>

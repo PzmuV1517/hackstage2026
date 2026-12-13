@@ -16,7 +16,7 @@ from app.festival import FESTIVAL
 
 class Operations(unittest.TestCase):
     def setUp(self):
-        self.client = accounts.TestClient(accounts.app)
+        self.client = accounts.TestClient(accounts.app, base_url="http://localhost:8000", client=("127.0.0.1", 50000))
         self.addCleanup(self.client.close)
         self.enterContext(patch.object(security, "SECRET", secrets.token_bytes(40)))
         self.enterContext(patch.dict(security.MFA_KEYS, {}))
@@ -74,6 +74,51 @@ class Operations(unittest.TestCase):
 
     def report(self, extra=""):
         return self.req("GET", "operations/snapshot?event=current" + extra, self.admin)
+
+    def test_local_dashboard_uses_existing_session_for_reports_only(self):
+        web = accounts.WEB
+        catalog = "operations/catalog"
+        self.req("GET", catalog, web, status=401)
+        self.req("POST", "users", web, accounts.signup(), 201)
+        with patch.dict(os.environ, ORGANIZER_DEMO="0"):
+            self.req("GET", catalog, web, status=403)
+        with patch.dict(os.environ, ORGANIZER_DEMO="1"):
+            self.assertEqual(self.req("GET", catalog, web)["store"], "attendee")
+            self.assertEqual(self.req("GET", "sessions/current", web)["role"], "user")
+            self.req("GET", "operations/snapshot?event=current", web)
+            self.req("GET", "operations/library?event=current", web)
+            self.req("GET", "dashboard", web, status=403)
+            self.req("GET", "operations/snapshot?event=past", web, status=403)
+            self.req("GET", "operations/staff?event=current", web, status=403)
+            self.req("GET", "operations/download/clip?event=current", web, status=403)
+            self.req("POST", "operations/missions?event=current", web, self.mission, 403)
+            self.req("POST", "operations/moderation?event=current", web,
+                     dict(ids=["clip"], approved=True, reason="Review"), 403)
+            self.req("GET", catalog, self.attendee, status=403)
+            self.req("GET", catalog, {**web, "Origin": "https://external.invalid"}, status=403)
+            self.req("GET", catalog, {**web, "Host": "external.invalid"}, status=403)
+            self.req("GET", catalog, {**web, "X-Forwarded-For": "127.0.0.1"}, status=403)
+            with patch.object(security, "PUBLIC_API", "https://external.invalid"):
+                self.req("GET", catalog, web, status=403)
+            with patch.object(security, "FRONTEND", "https://external.invalid"):
+                self.req("GET", catalog, web, status=403)
+            with patch.object(security, "PROD", True):
+                self.client.base_url = "https://localhost:8000"
+                denied = self.req("GET", catalog, web, status=403)
+                self.assertEqual(denied["error"], "Organizer access required.")
+                self.req("GET", "operations/snapshot?event=current", web, status=403)
+                self.req("GET", catalog, self.admin)
+                self.req("GET", "operations/staff?event=current", self.admin)
+
+    def test_local_dashboard_checks_the_peer_in_addition_to_browser_headers(self):
+        web = accounts.WEB
+        self.req("POST", "users", web, accounts.signup(), 201)
+        with patch.dict(os.environ, ORGANIZER_DEMO="1", ORGANIZER_DEMO_DOCKER_GATEWAY="172.20.0.1"):
+            for peer, status in (("172.20.0.1", 200), ("172.20.0.2", 403), ("203.0.113.5", 403)):
+                with accounts.TestClient(accounts.app, base_url="http://localhost:8000",
+                                         client=(peer, 50000), cookies=self.client.cookies) as client:
+                    response = client.get("/api/operations/catalog", headers=web)
+                    self.assertEqual(response.status_code, status)
 
     def test_scopes_and_time(self):
         self.req("GET", "operations/catalog", status=401)
