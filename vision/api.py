@@ -7,6 +7,7 @@ Needs python3 + ffmpeg only, no pip installs.
   python3 api.py video.mov        # classify one file, print the JSON
   curl --data-binary @video.mov http://localhost:8001/classify
   -> {"accepted": true, "festival": true, "usable": true, "tags": ["crowd", "night", ...], "reason": "..."}
+  GET /                           # debug page (debug.html): run /test on a video with a one-off prompt
   GET /prompt, PUT /prompt {"prompt": "..."}   # the prompt organizers edit; saved in prompt.txt, "" restores PROMPT
   POST /test   # like /classify, plus the frames the model saw and tookS; header X-Prompt (URL-encoded) = one-off prompt
                # header X-Mode: mission -> the prompt describes a mission; answers {accepted, completed, tags, reason}
@@ -30,6 +31,7 @@ VLLM_URL = os.environ.get("VLLM_URL", "http://localhost:8000/v1")
 MODEL = os.environ.get("VLLM_MODEL", "qwen3-vl-4b")
 FRAMES = int(os.environ.get("FRAMES", 12))  # keep <= the image count in vllm's --limit-mm-per-prompt
 EDGE = 448  # longest frame edge in px, ~110-200 tokens per frame
+DEBUG_PAGE = Path(__file__).with_name("debug.html")
 PROMPT_FILE = Path(__file__).with_name("prompt.txt")  # organizer's prompt (PUT /prompt), overrides PROMPT
 MAX_PROMPT = 10_000  # chars
 QUALITY = {"blurry", "dark", "obstructed"}  # tags only the code sets, from the per-frame judgments
@@ -169,6 +171,13 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_GET(self):
+        if self.path == "/":
+            data = DEBUG_PAGE.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            return self.wfile.write(data)
         if self.path != "/prompt":
             return self.send_error(404)
         self.reply(200, {"prompt": prompt()})

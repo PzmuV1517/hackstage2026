@@ -75,6 +75,7 @@ curl --data-binary @video.mov http://localhost:8001/classify
 
 | | |
 |---|---|
+| `GET /` | Debug page (`debug.html`), see below |
 | `POST /classify` | Raw video body → `{accepted, festival, usable, tags, reason}`. Used by `filter.py` |
 | `POST /test` | Same, plus `frames` (what the model saw), `badFrames` and `tookS`. Header `X-Prompt` (URL-encoded) = prompt for this run only. Header `X-Mode: mission` = mission check, see below |
 | `GET /prompt`, `PUT /prompt` | `{"prompt": "..."}`: the saved prompt. `""` restores the default. The backend proxies them as `/api/vision-settings` |
@@ -94,9 +95,11 @@ The default is `PROMPT` in `api.py`. Organizers edit it on the dashboard (**Clas
 - **Keep the tag list format:** `- tag_name: meaning` lines.
 - **Say how many frames a tag needs:** scene tags need several frames, moment tags (a backflip, pyro) can need just one.
 
-## Organizer debug page
+## Debug pages
 
-`/organizer/inference` runs one video through the model with a prompt that is used for that run only. It shows the verdict, description, tags and the 12 frames, with any flagged problem next to each frame's time. It calls this API directly from the browser at `EXPO_PUBLIC_VISION_URL`, which docker compose sets from `VISION_URL_PUBLIC`. It doesn't save anything and skips the backend's GPS, time and song checks.
+**`http://<host>:8001/`** is served by this API itself, needs no login, and works for anyone who can reach port 8001 (e.g. on the tailnet). It has the same Festival / Mission check as the organizer page below, but can't save the prompt.
+
+**`/organizer/inference`** (admins only) runs one video through the model with a prompt that is used for that run only. It shows the verdict, description, tags and the 12 frames, with any flagged problem next to each frame's time. It calls this API directly from the browser at `EXPO_PUBLIC_VISION_URL`, which docker compose sets from `VISION_URL_PUBLIC`. It doesn't save anything and skips the backend's GPS, time and song checks.
 
 ## Mission check (experimental)
 
