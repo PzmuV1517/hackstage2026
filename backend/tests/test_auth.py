@@ -97,7 +97,7 @@ class Accounts(unittest.TestCase):
     def test_registration_rejects_bad_input_without_leaking_passwords(self):
         body = signup()
         for change in ({"role": "admin"}, {"emailVerifiedAt": "now"}, {"username": "bad name"},
-                       {"password": secrets.token_hex(7)}, {"password": secrets.token_hex(130)},
+                       {"password": secrets.token_hex(3)}, {"password": secrets.token_hex(130)},
                        {"password": "password123456789"}, {"password": "12345678901234567890"}):
             result = self.post("/users", {**body, **change, "email": signup()["email"]}, 422)
             self.assertNotIn(change.get("password", body["password"]), json.dumps(result))

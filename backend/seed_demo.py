@@ -20,7 +20,7 @@ DEMO = HERE / "demo"
 API = (sys.argv[1] if len(sys.argv) > 1 else "http://localhost:8000").rstrip("/")
 if os.getenv("CROWDLY_ENV") != "development" or urlsplit(API).hostname not in ("localhost", "127.0.0.1"):
     sys.exit("Local development only.")
-PASSWORD = os.getenv("SEED_PASSWORD") or getpass.getpass("Set a demo password (15–256 characters): ")
+PASSWORD = os.getenv("SEED_PASSWORD") or getpass.getpass("Set a demo password (8–256 characters): ")
 with urllib.request.urlopen(API + "/api/agreements/current") as response:
     document = json.load(response)
 print(document["document"])

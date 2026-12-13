@@ -95,7 +95,7 @@ export function ProfileForm() {
     if (!/^[\p{L}\p{M}\p{N}_.-]{1,32}$/u.test(username.trim())) return 'Use 1–32 letters, numbers, periods, underscores or hyphens for your username.';
     if (!name.trim()) return 'Enter your name.';
     if (!birth) return 'Enter a valid birthday in DD/MM/YYYY format, up to today.';
-    if (Array.from(password).length < 15 || Array.from(password).length > 256) return 'Use 15–256 characters for your password.';
+    if (Array.from(password).length < 8 || Array.from(password).length > 256) return 'Use 8–256 characters for your password.';
   }
   const reason = register && missing();
   function startReset() {
@@ -173,7 +173,7 @@ export function ProfileForm() {
         {...field(birthday, text => setBirthday(birthdayInput(text)))} />
     </> : <Field label="Email or username" icon={UserRound} placeholder="Email or username"
       autoComplete="username" maxLength={254} {...field(identifier, setIdentifier)} />}
-    <Field label="Password" icon={LockKeyhole} placeholder={register ? 'At least 15 characters' : 'Enter your password'}
+    <Field label="Password" icon={LockKeyhole} placeholder={register ? 'At least 8 characters' : 'Enter your password'}
       autoComplete={register ? 'new-password' : 'current-password'} secureTextEntry={!visible}
       returnKeyType="done" onSubmitEditing={submit} {...field(password, setPassword)}>
       <Button accessibilityLabel={visible ? 'Hide password' : 'Show password'} onPress={() => setVisible(!visible)}>
@@ -232,11 +232,11 @@ export function ResetPassword({ token, close }: { token: string; close: () => vo
   return <View style={[ui.panel, styles.card]}>
     <Label style={ui.heading}>{state === 'complete' ? 'Password updated' : 'Reset password'}</Label>
     {state !== 'complete' && <>
-      <Field icon={LockKeyhole} label="New password" placeholder="At least 15 characters" secureTextEntry
+      <Field icon={LockKeyhole} label="New password" placeholder="At least 8 characters" secureTextEntry
         autoComplete="new-password" value={password} onChangeText={setPassword} />
       {!!error && <Label accessibilityRole="alert" style={{ color: color.sponsor }}>{error}</Label>}
       <Action label={busy ? 'Checking…' : 'Reset password'} icon={ArrowRight} onPress={submit}
-        disabled={busy || Array.from(password).length < 15} />
+        disabled={busy || Array.from(password).length < 8} />
     </>}
     <Button disabled={busy} onPress={close}><Label style={{ color: color.accent }}>Continue to Crowdly</Label></Button>
   </View>;

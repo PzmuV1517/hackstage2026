@@ -28,7 +28,7 @@ common = set(FREQUENCY_LISTS["passwords"]) | {"crowdly", "password", "letmein", 
 Username = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=32,
                                           pattern=r"^[\p{L}\p{M}\p{N}_.-]+$")]
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
-Password = Annotated[SecretStr, Field(min_length=15, max_length=256)]
+Password = Annotated[SecretStr, Field(min_length=8, max_length=256)]
 Credential = Annotated[SecretStr, Field(min_length=1, max_length=256)]
 
 
@@ -398,8 +398,8 @@ def sign_in(body: SignIn, request: Request, response: Response, bg: BackgroundTa
             fail(401, "INVALID_CREDENTIALS", "Sign in again.")
         if user["account_status"] != "active":
             fail(403, "ACCOUNT_DISABLED", "Your account is unavailable.")
-        if len(body.password.get_secret_value()) < 15:
-            fail(403, "PASSWORD_RESET_REQUIRED", "Reset your password to meet the new 15-character minimum.")
+        if len(body.password.get_secret_value()) < 8:
+            fail(403, "PASSWORD_RESET_REQUIRED", "Reset your password to meet the new 8-character minimum.")
         token = start_session(conn, user, request, mfa_step(user, body.otp))
         conn.execute("DELETE FROM auth_rate_limits WHERE key_hash=%s", (sec.mac("login:" + key.casefold()),))
     if row["last_login_at"]:

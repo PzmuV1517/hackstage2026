@@ -112,7 +112,7 @@ function Change({ option, user }: { option: Option; user: Profile }) {
       <Label style={media.sub}>Check this address carefully. It will receive password reset links immediately. You’ll need to sign in again on all devices.</Label>
     </>}
     {option === 'Change password' && <Field icon={LockKeyhole} label="New password" secureTextEntry autoComplete="new-password"
-      placeholder="At least 15 characters" value={next} onChangeText={setNext} />}
+      placeholder="At least 8 characters" value={next} onChangeText={setNext} />}
     {deleting && <Label style={media.sub}>This permanently closes the account and hides your contributions. Media erasure needs review. Existing collaborative exports may remain.</Label>}
     {option === 'Export my data' && <Label style={media.sub}>Your private JSON includes account details, location and media metadata. Keep it safe.</Label>}
     <Field icon={LockKeyhole} label="Current password" secureTextEntry autoComplete="current-password" value={current}

@@ -49,7 +49,7 @@ def validation_error(_: Request, e: RequestValidationError):
     if fields & {"agreement", "accepted"}:
         code, error = "AGREEMENT_REQUIRED", "Accept the Content Usage Agreement to continue."
     elif "password" in fields and "identifier" not in fields:
-        error = "Use 15–256 characters for your password."
+        error = "Use 8–256 characters for your password."
     elif "email" in fields:
         error = "Enter a valid email address."
     elif "username" in fields:
