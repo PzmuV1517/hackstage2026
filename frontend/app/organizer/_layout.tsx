@@ -5,7 +5,10 @@ import { Button, Label, Pending, Wordmark } from '../../src/components/UI';
 import { OrganizerAccess } from '../../src/operations/OrganizerAccess';
 import { useAccount } from '../../src/player/account';
 import { color, space, ui } from '../../src/theme';
+import type { Profile } from '../../../contract/types';
 import { useStore } from '../../src/missions/store/useStore';
+
+const GUEST = { id: '', username: 'organizer', name: 'Organizer', role: 'user' } as Profile;
 
 export default function OrganizerLayout() {
   // Preserve the requested URL through sign-in and session expiry.
@@ -18,12 +21,16 @@ function OrganizerGate() {
   const path = usePathname();
   if (!account) return null;
   const rewards = path === '/organizer/rewards';
+  // Development demo (EXPO_PUBLIC_ORGANIZER_OPEN=1, with ORGANIZER_OPEN=1 on the API): read-only reports without signing in.
+  const open = process.env.EXPO_PUBLIC_ORGANIZER_OPEN === '1' && Platform.OS === 'web'
+    && !rewards && path !== '/organizer/diagnostics' && path !== '/organizer/inference';
+  if (!account.user && open) return <Workspace user={GUEST}><Slot /></Workspace>;
   if (!account.user) return <OrganizerAccess rewards={rewards} />;
   if (rewards && !data) return <Pending error={error} retry={refresh} />;
   // The API decides whether this local web session can read festival reports.
-  const preview = __DEV__ && Platform.OS === 'web' && typeof window !== 'undefined'
+  const preview = open || (__DEV__ && Platform.OS === 'web' && typeof window !== 'undefined'
     && ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname)
-    && !rewards && path !== '/organizer/diagnostics' && path !== '/organizer/inference';
+    && !rewards && path !== '/organizer/diagnostics' && path !== '/organizer/inference');
   const allowed = rewards
     ? data?.role === 'organizer' || data?.role === 'staff'
     : preview || account.user.role === 'admin' || account.user.role === 'moderator';

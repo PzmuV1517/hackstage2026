@@ -84,6 +84,10 @@ function Collections({ picks, update }: { picks: Highlight[]; update: (p: Highli
   const write = useWrite();
   useEffect(() => {
     let active = true;
+    if (!user.id) {  // guest view of the open dashboard: no own edits
+      set([]);
+      return;
+    }
     getUserClips(user.id)
       .then((result) => {
         if (active) set(result.items);

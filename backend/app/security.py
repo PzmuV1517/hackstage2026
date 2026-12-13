@@ -58,6 +58,8 @@ if PROD:
     origin(setting("S3_PUBLIC_ENDPOINT"))
     if os.getenv("DEMO_FAKE_CHALLENGES"):
         raise RuntimeError("Disable demo challenge results in production.")
+    if os.getenv("ORGANIZER_OPEN"):
+        raise RuntimeError("Disable the open organizer dashboard in production.")
 
 
 def seconds(name, default):

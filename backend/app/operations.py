@@ -40,8 +40,16 @@ def local_connection(request: Request):
     return peer.is_loopback or (peer.is_private and str(peer) == os.getenv("ORGANIZER_DEMO_DOCKER_GATEWAY"))
 
 
-def report_reader(request: Request, user=Depends(auth.current_user)):
+OPEN = not security.PROD and os.getenv("ORGANIZER_OPEN") == "1"  # development demo: read-only reports without signing in
+GUEST = {"id": "", "role": "user", "username": "organizer"}
+
+
+def report_reader(request: Request, user=Depends(auth.optional_user)):
     """Opt-in, local browser access to reports only. Never grant a privileged role."""
+    if OPEN and request.method == "GET" and request.url.path in LOCAL_REPORTS:
+        return user or GUEST
+    if not user:
+        raise HTTPException(401, "Please sign in again.")
     origin = request.headers.get("origin")
     if (
         user["role"] == "user"

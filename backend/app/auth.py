@@ -167,6 +167,14 @@ def current_user(request: Request,
     return authenticated_user(digest(token) if token else None)
 
 
+def optional_user(request: Request,
+                  cookie=Depends(APIKeyCookie(name=sec.COOKIE, auto_error=False)),
+                  bearer=Depends(HTTPBearer(auto_error=False))):
+    """The signed-in user, or None without a session (for routes that also serve guests)."""
+    token = cookie if browser(request) else bearer.credentials if bearer else None
+    return authenticated_user(digest(token)) if token else None
+
+
 def requires_mfa(user):
     return user["role"] != "user" or (sec.PROD and user["id"] in sec.STORE_OPERATORS)
 
