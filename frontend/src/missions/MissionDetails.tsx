@@ -90,7 +90,7 @@ function Actions({ item }: { item: Objective }) {
   const submit = () => router.push({ pathname: '/missions/submit', params });
   if (item.kind === 'preview') return <DemoNote>Coming soon. This mission completes automatically once it launches.</DemoNote>;
   if (item.kind === 'location') {
-    const { status, estimate, mission } = item.site;
+    const { status, mapped, mission } = item.site;
     if (mission.completed) return <View style={ui.row}><CheckCircle2 size={20} color={color.accent} />
       <Label style={{ color: color.accent }}>Mission completed</Label></View>;
     if (mission.review === 'pending') return <Label style={styles.body}>Submitted for organizer review.</Label>;
@@ -98,12 +98,11 @@ function Actions({ item }: { item: Objective }) {
       {status === 'Ended' ? 'This recording window has ended.' : 'The recording window hasn’t opened yet.'}
     </Label>;
     return <View style={{ gap: 11 }}>
-      {estimate && <Pill label="Get directions" icon={Navigation} onPress={() => {
+      {mapped && <Pill label="View on map" icon={Navigation} onPress={() => {
         tick();
-        router.navigate({ pathname: '/map', params: { missionId: mission.id, demoLocation: '1' } });
+        router.navigate({ pathname: '/map', params: { missionId: mission.id } });
       }} />}
-      <Pill secondary={!!estimate} label="Submit video" icon={Upload} onPress={submit} />
-      {estimate && <Label style={[styles.small, { textAlign: 'center' }]}>Demo Location uses simulated GPS and estimated distances.</Label>}
+      <Pill secondary={mapped} label="Submit video" icon={Upload} onPress={submit} />
       <DemoNote>Uploads stay on this device and don’t change your progress.</DemoNote>
     </View>;
   }

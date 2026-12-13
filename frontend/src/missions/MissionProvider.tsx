@@ -4,7 +4,6 @@ import { useIsFocused, useLocalSearchParams } from 'expo-router';
 import type { Challenge, ChallengeList } from '../../../contract/types';
 import { getChallenges, USE_MOCKS } from '../api';
 import { tick } from '../components/AnimatedTabs';
-import { DemoSession } from '../map/navigation/DemoSession';
 import { useAccount } from '../player/account';
 import { localObjective, message, previewObjectives, socialObjective } from './model';
 import { useMissions } from './useMissions';
@@ -12,7 +11,6 @@ import { useMissions } from './useMissions';
 function useFeed() {
   const account = useAccount();
   const signedOut = !USE_MOCKS && account !== undefined && !account.user;
-  const { active } = useContext(DemoSession);
   const local = useMissions();
   const [list, setList] = useState<ChallengeList>();
   const [error, setError] = useState('');
@@ -76,9 +74,9 @@ function useFeed() {
 
   const items = useMemo(() => [ // TikTok challenges first, in the server's order: the first one is the featured mission
     ...(list?.items ?? []).map(socialObjective),
-    ...(local.items ?? []).map(site => localObjective(site, active?.id)),
+    ...(local.items ?? []).map(localObjective),
     ...(USE_MOCKS ? previewObjectives : []),
-  ], [local.items, active?.id, list]);
+  ], [local.items, list]);
 
   return { items, list, local, error, signedOut, account, refresh, update, previewLink,
     reload() { local.reload(); void refresh(); } };

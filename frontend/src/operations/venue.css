@@ -29,8 +29,6 @@
   left: 0;
   transform-origin: 0 0;
   pointer-events: none;
-  filter: brightness(1.08) saturate(1.38) contrast(1.05);
-  mask-image: radial-gradient(ellipse 66% 70%, black 72%, transparent 99%);
 }
 .ops .tint {
   position: absolute;

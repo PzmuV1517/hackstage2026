@@ -2,7 +2,7 @@ import type { Point } from '../MapGeometry';
 import { distance, network, type Edge } from './WalkingGraph';
 
 export type Snap = { point: Point; edge: Edge; gap: number };
-export type Route = { points: Point[]; offsets: number[]; length: number };
+export type Route = { points: Point[]; length: number };
 
 export function project(p: Point, a: Point, b: Point) {
   const dx = b.x - a.x, dy = b.y - a.y;
@@ -10,13 +10,13 @@ export function project(p: Point, a: Point, b: Point) {
   return { x: a.x + dx * t, y: a.y + dy * t };
 }
 
-export function snap(p: Point, radius?: number, edges = network) {
+export function snap(p: Point, radius: number, edges = network) {
   if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) return;
   let best: Snap | undefined;
   for (const edge of edges) {
     const point = project(p, edge.a, edge.b);
     const gap = distance(p, point);
-    if (gap <= (radius ?? edge.tolerance) && (!best || gap < best.gap)) best = { point, edge, gap };
+    if (gap <= radius && (!best || gap < best.gap)) best = { point, edge, gap };
   }
   return best;
 }
@@ -56,7 +56,7 @@ export function shortestPath(start: Snap, end: Snap, edges = network, heuristic 
         if (!previous) break;
         current = previous;
       }
-      return { points, offsets: points.map(p => cost.get(p)!), length: cost.get(end.point)! };
+      return { points, length: cost.get(end.point)! };
     }
     open.delete(current);
     for (const [next, length] of adjacent.get(current)!) {
@@ -68,30 +68,4 @@ export function shortestPath(start: Snap, end: Snap, edges = network, heuristic 
       }
     }
   }
-}
-
-export function pointAt(route: Route, travel: number): Point {
-  'worklet';
-  const { points, offsets } = route;
-  for (let i = 1; i < points.length; i++) {
-    if (offsets[i] < travel) continue;
-    const t = Math.max(0, (travel - offsets[i - 1]) / (offsets[i] - offsets[i - 1]));
-    const a = points[i - 1], b = points[i];
-    return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
-  }
-  return points[points.length - 1];
-}
-
-export function progressOn(route: Route, p: Point) {
-  let gap = distance(route.points[0], p), travel = 0;
-  route.points.slice(1).forEach((b, i) => {
-    const a = route.points[i];
-    const projected = project(p, a, b);
-    const d = distance(p, projected);
-    if (d < gap) {
-      gap = d;
-      travel = route.offsets[i] + distance(a, projected);
-    }
-  });
-  return { gap, travel };
 }

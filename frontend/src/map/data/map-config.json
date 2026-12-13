@@ -1,0 +1,88 @@
+{
+  "schemaVersion": 1,
+  "mapId": "beach-please-2026-illustrated-demo-v1",
+  "title": "Beach, Please! 2026 — Crowdly demo",
+  "asset": "assets/beach-please-2026-clean.png",
+  "referenceAsset": "references/beach-please-2026-labeled.png",
+  "coordinateSpace": {
+    "kind": "illustration_pixels",
+    "width": 1536,
+    "height": 1024,
+    "origin": "top-left",
+    "xDirection": "right",
+    "yDirection": "down",
+    "georeferenced": false
+  },
+  "userLocation": {
+    "mode": "fixed_mock",
+    "position": {
+      "x": 972,
+      "y": 565
+    },
+    "label": "Tu ești aici",
+    "fixedAcrossFiltersAndTabs": true,
+    "allowRelocation": false,
+    "allowWalkSimulation": false,
+    "deviceLocationEnabled": false,
+    "showAccuracyCircle": false,
+    "recenterOnly": true
+  },
+  "dataFiles": {
+    "pois": "data/pois.json",
+    "walkways": "data/walkways.json",
+    "optionalDemoScenario": "data/demo-scenario.json"
+  },
+  "presentation": {
+    "initialView": "festival",
+    "initialFocus": {
+      "x": 965,
+      "y": 520
+    },
+    "overviewIncludesParking": true,
+    "markerSizing": "screen-space",
+    "labels": "interactive-only",
+    "officialCodes": "details-only",
+    "layerOrder": [
+      "base-image",
+      "video-activity-heatmap",
+      "mission-area",
+      "route-preview",
+      "poi-markers",
+      "selected-mission",
+      "fixed-user-position"
+    ]
+  },
+  "heatmap": {
+    "semantic": "recording_activity",
+    "label": "Activitate video",
+    "defaultEnabled": false,
+    "suggestedOpacity": 0.3,
+    "selectedMissionOpacity": 0.16,
+    "normalization": "relative_to_selected_time_window",
+    "requestedGridWidth": 192,
+    "requestedGridHeight": 128,
+    "recomputeOn": [
+      "recording-data",
+      "time-window"
+    ],
+    "peopleCountSource": false
+  },
+  "routePreview": {
+    "mode": "static_from_fixed_origin",
+    "metresPerUnit": null,
+    "showMeasuredDistance": false,
+    "showETA": false,
+    "autoArrival": false,
+    "completesMission": false
+  },
+  "scope": {
+    "localMockPositionDoesNotEnableGlobalApiMocks": true,
+    "preserveVideoGpsMetadataProcessing": true,
+    "replaceRepository": false
+  },
+  "placement": {
+    "source": "visual_demo_registration",
+    "officialPlacementVerified": false,
+    "requiresIntegratorOverlayReview": true
+  }
+}

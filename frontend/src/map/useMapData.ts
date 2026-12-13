@@ -25,7 +25,7 @@ const replay = !!demoTime && !USE_MOCKS;
 export function useMapData({ festival, shows, userId }: Inputs) {
   const focused = useIsFocused();
   const { feed, reload } = useMissionFeed(userId);
-  const missions = feed?.items ?? noMissions;
+  const missions = feed?.error ? noMissions : feed?.items ?? noMissions;
   const [initialTime] = useState(festivalNow);
   const now = feed?.now ?? initialTime;
   // Follow the festival clock until the user scrubs or selects a performance.
@@ -62,7 +62,11 @@ export function useMapData({ festival, shows, userId }: Inputs) {
       }));
       setActivity({ start, items: normalized });
       setActivityError('');
-    }).catch(e => { if (!signal.aborted) setActivityError(e.message); });
+    }).catch(e => {
+      if (signal.aborted) return;
+      setActivity(undefined);
+      setActivityError(e.message);
+    });
     return () => controller.abort();
   }, [focused, feed, start, end, bucketS]);
 
@@ -75,13 +79,16 @@ export function useMapData({ festival, shows, userId }: Inputs) {
         if (signal.aborted) return;
         setSnapshot(data);
         setMapError('');
-      }).catch(e => { if (!signal.aborted) setMapError(e.message); });
+      }).catch(e => {
+        if (signal.aborted) return;
+        setSnapshot(undefined);
+        setMapError(e.message);
+      });
     }, 110);
     return () => { clearTimeout(timer); controller.abort(); };
   }, [focused, feed, at]);
 
-  const inWindow = snapshot && (USE_MOCKS ?
-    Math.abs(Date.parse(snapshot.at) - Date.parse(at)) <= snapshot.windowS * 500 : Date.parse(at) === Date.parse(snapshot.at));
+  const inWindow = snapshot && snapshot.windowS === 300 && Date.parse(at) === Date.parse(snapshot.at);
   const videos = inWindow ? snapshot.videos : empty;
   const pins = useMemo(() => mapPins(festival, USE_MOCKS, videos, missions, shows), [festival, videos, missions, shows]);
   function changeDay(next: number) {
@@ -100,10 +107,10 @@ export function useMapData({ festival, shows, userId }: Inputs) {
     setDay(index);
     setCursor({ start: days[index], index: Math.floor((Date.parse(iso) - Date.parse(days[index])) / (bucketS * 1000)) });
   }
-  return { pins, shows, missions, videos, at, missionAt: USE_MOCKS ? at : now, day, days, changeDay,
+  return { pins, shows, missions, videos, at, missionAt: now, day, days, changeDay,
     buckets, selected, select: (index: number) => setCursor({ start, index }), bucketS, snapshot,
     inWindow, error: feed?.error || activityError || mapError, reload, showTime,
-    missionsReady: !!feed?.items && !feed.signal.aborted,
+    missionsReady: !!feed?.items && !feed.error && !feed.signal.aborted,
     followClock: () => { if (replay) setCursor(undefined); } };
 }
 

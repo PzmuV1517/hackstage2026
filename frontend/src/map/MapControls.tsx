@@ -10,15 +10,17 @@ import { Label, Wordmark } from '../components/UI';
 import { color, fonts, ui } from '../theme';
 import { clock, date } from '../utils/time';
 import type { Pin } from './CoordinateAdapter';
+import { heatmap } from './MapGeometry';
+import { festivalTime } from './festivalTime';
 import type { Performance } from '../../../contract/types';
 
 export const filters = [
   { label: 'Explore', Icon: Compass }, { label: 'Stages', Icon: Layers },
   { label: 'Videos', Icon: Play }, { label: 'Missions', Icon: Flag },
 ];
-export const initialLayers = { Heatmap: true, Videos: true, Stages: true, Missions: true, Facilities: true };
+export const initialLayers = { Heatmap: heatmap.defaultEnabled, Videos: true, Stages: true, Missions: true, Facilities: true };
 export type LayersState = typeof initialLayers;
-export type Panel = 'edition' | 'layers' | 'search' | 'location' | undefined;
+export type Panel = 'edition' | 'layers' | 'search' | undefined;
 type Panels = { panel: Panel; open: (p?: Panel) => void };
 
 const shortText = { fontFamily: fonts.medium, fontSize: 12, letterSpacing: -0.25 };
@@ -122,7 +124,7 @@ export function Discovery({ pins, choose, panel, open, width, maxHeight, shows }
     {expanded && <Animated.View entering={FadeIn.duration(175)} style={[card, { maxHeight }]}>
       <ScrollView keyboardShouldPersistTaps="handled">
         {!results.length && <Label style={[ui.small, { paddingVertical: 12 }]}>No matching festival results</Label>}
-        {results.map(result => <Press key={result.pin.id + result.label} accessibilityLabel={'Go to ' + result.label}
+        {results.map(result => <Press key={[result.pin.kind, result.pin.id, result.label, result.at].join(':')} accessibilityLabel={'Go to ' + result.label}
           style={[ui.row, { height: 42 }]} onPress={() => select(result)}>
           <MapPin size={15} color={color.accent} />
           <Label numberOfLines={1} style={[shortText, { flex: 1 }]}>{result.label}</Label>
@@ -134,13 +136,13 @@ export function Discovery({ pins, choose, panel, open, width, maxHeight, shows }
   </Animated.View>;
 }
 
-export function Toolbar({ panel, open, layers, toggle, opacity, changeOpacity, zoom, fit, space, locate }: Panels & {
+export function Toolbar({ panel, open, layers, toggle, opacity, changeOpacity, zoom, fit, space, locate, overview }: Panels & {
   layers: LayersState; toggle: (key: keyof LayersState) => void; opacity: number; changeOpacity: (n: number) => void;
   zoom: (factor: number) => void; fit: () => void; space: number;
-  locate?: () => void;
+  locate: () => void; overview: boolean;
 }) {
   const expanded = panel === 'layers';
-  const compact = space < 250;
+  const compact = space < 250 || overview;
   return <>
     <View style={{ position: 'absolute', right: 12, top: 27, zIndex: 3, alignItems: 'flex-end' }}>
       <Tool label="Map layers" action={() => open(expanded ? undefined : 'layers')} Icon={expanded ? X : Layers} />
@@ -148,9 +150,9 @@ export function Toolbar({ panel, open, layers, toggle, opacity, changeOpacity, z
         style={[card, { position: 'absolute', right: 42, top: 0, width: 190, maxHeight: Math.max(100, space - 35) }]}>
         <ScrollView>
           {(Object.keys(layers) as (keyof LayersState)[]).map(name =>
-            <Press accessibilityLabel={name + ' layer'} accessibilityRole="switch" accessibilityState={{ checked: layers[name] }}
+            <Press accessibilityLabel={name === 'Heatmap' ? heatmap.label : name + ' layer'} accessibilityRole="switch" accessibilityState={{ checked: layers[name] }}
               onPress={() => toggle(name)} key={name} style={[ui.between, { height: 36 }]}>
-              <Label style={shortText}>{name === 'Facilities' ? 'Public facilities' : name}</Label>
+              <Label style={shortText}>{name === 'Heatmap' ? heatmap.label : name === 'Facilities' ? 'Public facilities' : name}</Label>
               <View style={{ width: 29, padding: 3, borderRadius: 20, backgroundColor: layers[name] ? color.accent : color.chart,
                 alignItems: layers[name] ? 'flex-end' : 'flex-start' }}>
                 <View style={{ height: 11, width: 11, borderRadius: 6, backgroundColor: color.bg }} />
@@ -161,30 +163,34 @@ export function Toolbar({ panel, open, layers, toggle, opacity, changeOpacity, z
             <Label style={[shortText, ui.number]}>Heat {Math.round(opacity * 100)}%</Label>
             <Tool flat label="Increase heat opacity" action={() => changeOpacity(Math.min(1, opacity + 0.1))} Icon={Plus} />
           </View>
+          <Label style={[ui.small, { fontSize: 10, paddingBottom: 6 }]}>Colors show relative recording activity. Crowd size is unknown.</Label>
         </ScrollView>
       </Animated.View>}
     </View>
     {!expanded && panel !== 'search' && <View style={{ position: 'absolute', right: 12, gap: 7,
-      top: Math.max(74, Math.min(space * 0.46, space - 167)), flexDirection: compact ? 'row' : 'column' }}>
+      top: overview ? space - 50 : Math.max(74, Math.min(space * 0.46, space - 167)), flexDirection: compact ? 'row' : 'column' }}>
       <View style={[glass, ui.center, { flexDirection: compact ? 'row' : 'column' }]}>
         <Tool flat label="Zoom in" action={() => zoom(1.42)} Icon={Plus} />
         <View style={{ width: compact ? 1 : 22, height: compact ? 22 : 1, backgroundColor: color.rim }} />
         <Tool flat label="Zoom out" action={() => zoom(1 / 1.42)} Icon={Minus} />
       </View>
       <Tool label="Festival overview" action={fit} Icon={Navigation} />
-      {locate && <Tool label="Follow my location" action={locate} Icon={LocateFixed} />}
+      <Tool label="Locația mea" action={locate} Icon={LocateFixed} />
     </View>}
   </>;
 }
 
 export const palette = ['#38daca', '#65ee58', '#f5fa21', '#ff912e', '#ff3850'];
-export function Legend({ bottom }: { bottom: number }) {
-  return <Animated.View pointerEvents="none" entering={FadeIn} exiting={FadeOut}
-    style={[glass, { position: 'absolute', bottom: bottom + 10, right: 12, borderRadius: 13, paddingHorizontal: 10, paddingVertical: 7, gap: 5 }]}>
-    <Label style={[shortText, { fontSize: 10 }]}>Recording activity</Label>
-    <Svg height={7} width={90}>
+export function Legend({ at, windowS }: { at: string; windowS: number }) {
+  const time = (side: number) => festivalTime(Date.parse(at) + side * windowS * 500, at).slice(11, 19);
+  return <View style={[ui.row, { gap: 5 }]} pointerEvents="none">
+    <Label style={[shortText, { fontSize: 10 }]}>{heatmap.label}</Label>
+    <Label style={ui.small}>−</Label>
+    <Svg height={6} width={52} accessibilityLabel="Fewer to more recordings">
       <Defs><LinearGradient id="activity">{palette.map((v, i) => <Stop key={v} offset={i / 4} stopColor={v} />)}</LinearGradient></Defs>
-      <Rect width={90} height={7} rx={4} fill="url(#activity)" />
+      <Rect width={52} height={6} rx={3} fill="url(#activity)" />
     </Svg>
-  </Animated.View>;
+    <Label style={ui.small}>+</Label>
+    <Label style={[ui.number, { fontSize: 10 }]}>{time(-1)} – {time(1)}</Label>
+  </View>;
 }

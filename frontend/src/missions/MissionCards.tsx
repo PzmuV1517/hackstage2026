@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Image, View } from 'react-native';
 import { router } from 'expo-router';
-import { ArrowRight, Check, ChevronRight, Coins, MapPin, PersonWalking } from 'lucide-react-native';
+import { ArrowRight, Check, ChevronRight, Coins, MapPin } from 'lucide-react-native';
 import { acceptChallenge } from '../api';
 import { Press, tick } from '../components/AnimatedTabs';
 import { Label } from '../components/UI';
@@ -34,7 +34,6 @@ export function MissionCover({ item, expanded, featured }: Props & { expanded?: 
 
 export function Metadata({ item }: Props) {
   const site = item.kind === 'location' ? item.site : undefined;
-  const estimate = site?.estimate;
   const brand = item.kind === 'tiktok' ? item.challenge.brand : null;
   const qr = item.kind === 'tiktok' && item.challenge.kind === 'qr';
   const failed = item.kind === 'tiktok' && ['failed', 'not_found'].includes(item.challenge.claim?.status ?? '');
@@ -52,10 +51,6 @@ export function Metadata({ item }: Props) {
         item.kind === 'preview' ? item.where :
         brand ? 'TikTok · ' + brand : 'TikTok'}</Label>
     </View>
-    {estimate && <View style={[ui.row, { gap: 4 }]}>
-      <PersonWalking size={15} color={color.silver} />
-      <Label style={[styles.small, { color: color.silver }]}>{estimate.minutes} min · {estimate.metres} m</Label>
-    </View>}
   </View>;
 }
 

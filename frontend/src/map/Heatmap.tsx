@@ -1,7 +1,7 @@
 import { memo, useMemo } from 'react';
 import { StyleSheet } from 'react-native';
 import Animated, { FadeIn, FadeOut, useAnimatedStyle, withTiming } from 'react-native-reanimated';
-import { H, W, type Point } from './MapGeometry';
+import { H, W, heatmap, type Point } from './MapGeometry';
 import { palette } from './MapControls';
 
 // One small indexed PNG for the whole field. A stored DEFLATE block avoids
@@ -51,16 +51,18 @@ function indexedImage(width: number, height: number, bytes: Uint8Array) {
   return uri;
 }
 
-function heatField(points: (Point & { weight?: number })[], radius = 44) {
-  const step = 6;
-  const w = W / step, h = H / step;
+type Sample = Point & { weight?: number };
+
+function heatField(points: Sample[], radius = 44) {
+  const w = Math.ceil(heatmap.requestedGridWidth), h = Math.ceil(heatmap.requestedGridHeight);
+  const dx = W / w, dy = H / h;
   const field = new Float32Array((w + 1) * h);
-  let peak = 2;
+  let peak = Number.EPSILON;
   for (const { x, y, weight = 1 } of points) {
     const reach = 3 * radius;
-    for (let j = Math.max(0, Math.floor((y - reach) / step)); j < Math.min(h, (y + reach) / step); j++) {
-      for (let i = Math.max(0, Math.floor((x - reach) / step)); i < Math.min(w, (x + reach) / step); i++) {
-        const d2 = ((i + 0.5) * step - x) ** 2 + ((j + 0.5) * step - y) ** 2;
+    for (let j = Math.max(0, Math.floor((y - reach) / dy)); j < Math.min(h, (y + reach) / dy); j++) {
+      for (let i = Math.max(0, Math.floor((x - reach) / dx)); i < Math.min(w, (x + reach) / dx); i++) {
+        const d2 = ((i + 0.5) * dx - x) ** 2 + ((j + 0.5) * dy - y) ** 2;
         const index = j * (w + 1) + i + 1; // first byte of every scanline is the PNG filter
         field[index] += weight * Math.exp(-d2 / (2 * radius * radius));
         peak = Math.max(peak, field[index]);
@@ -70,11 +72,13 @@ function heatField(points: (Point & { weight?: number })[], radius = 44) {
   return indexedImage(w, h, Uint8Array.from(field, v => Math.round(255 * v / peak)));
 }
 
-export const Heatmap = memo(function Heatmap({ points, opacity }: { points: Point[]; opacity: number }) {
-  const source = useMemo(() => points.length ? { uri: heatField(points) } : undefined, [points]);
+export const Heatmap = memo(function Heatmap({ points, opacity }: { points: Sample[]; opacity: number }) {
+  // Polls can replace every record with an identical sample. Ignore identity and metadata.
+  const key = useMemo(() => points.map(p => [p.x, p.y, p.weight ?? 1].join(',')).join('|'), [points]);
+  const source = useMemo(() => key ? { uri: heatField(points) } : undefined, [key]);
   const fade = useAnimatedStyle(() => ({ opacity: withTiming(opacity, { duration: 280 }) }));
   return <Animated.View style={[StyleSheet.absoluteFill, fade]}>
-    {source && <Animated.Image key={points.map(p => p.x + ',' + p.y).join('|')} source={source} resizeMode="stretch"
-      entering={FadeIn.duration(260)} exiting={FadeOut.duration(260)} style={StyleSheet.absoluteFill} />}
+    {source && <Animated.Image key={key} source={source} resizeMode="stretch"
+      entering={FadeIn.duration(220)} exiting={FadeOut.duration(180)} style={{ width: W, height: H }} />}
   </Animated.View>;
 });

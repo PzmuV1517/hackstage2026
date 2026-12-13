@@ -1,42 +1,22 @@
 # Beach, Please! 2026 map
 
-Reviewed 12 December 2026. The displayed venue is the 8–12 July 2026 edition at NIBIRU, Costinești.
+## Artwork and registration
 
-## Cartography
+The attendee map and Organizer Dashboard share the full 1536 × 1024 `beach-please-2026-clean.png` supplied in the Crowdly integration package. Its SHA-256 is `90c039a520e1e3a539dc2ba307ad836ef528027eed060344f4949f6f9a97c678`. Decoded RGBA occupies 6 MiB. The labeled reference and the optional synthetic scenario stay outside the app.
 
-- [InfoMusic, 8 July 2026](https://www.infomusic.ro/2026/07/beach-please-2026-program-scene-ore/) published the [edition-specific stage plan](https://static.infomusic.ro/media/2026/07/harta-beach-please-2026-scene.jpg). The best edition-specific source located was 1080 × 1440. The drawing area above the legend defines a 1080 × 1020 world. Right is +x, down is +y. There is no verified north arrow, projection or physical distance scale.
-- [NIBIRU map](https://nibiru.net/harta) and [general 2026 site plan](https://nibiru.net/harta/harta-oficiala-2026-v2.webp) at 3840 × 2016 helped identify common facility symbols and the food area. Its stage and attraction layout differs. Edition-specific positions take precedence. [Festival archive](https://beach-please.ro/previous-editions) provided context only.
-- Compared the new illustration side by side and at 46% reference opacity. Control points include the main runway tip near (238,708), roundabouts at (250,591) and (519,450), gates near (67,137) and (1012,1002), and stage anchors A–D in `MapGeometry.ts`. Adjustments included shortening the runway and uncovering the center garden paths. The diagram does not establish exact fences, roof lines, small stand boundaries, trees, lighting or individual partner assignments. Unidentified activations are grouped. Use for exploration only.
+`data/map-config.json` defines the frame and fixed position. The origin is at the top left. All screen positions use translation plus scale times the illustration point. Markers keep screen-sized touch targets. `data/pois.json` supplies 32 landmarks. The package's music and partner legends (references 01 and 04) also identify Eclipse Music Spot, Domeniile Mitroi, The Bus and Coca-Cola. Codes repeat across legends. Selection uses the landmark ID and kind.
 
-All four local layers are original procedural illustrations drawn for the project. Terrain is a 1620 × 1530 JPEG. Paths and lighting (including vegetation) are separate 1620 × 1530 transparent PNGs. Structures are a 2160 × 2040 transparent PNG. The common frame uses the full extent of each asset, with about 45 MiB of decoded RGBA at full resolution. These layers avoid a per-frame scene of hundreds of vector objects. For replacement artwork retain the same aspect ratio and registration. The camera maps each point to translation + scale × world point. Interactive symbols stay in screen points.
+`CoordinateAdapter.ts` registers the API's 2026 normalized positions against the previous 1080 × 1020 drawing. Six known festival sites map to the corresponding illustration anchors by ID. The other control points are Nibiru, The Fool, first aid, the southeast entrance and two roundabouts. Each pair supplies a local offset. Arbitrary recordings, mission centers and dashboard cells blend those offsets with inverse squared distance weights. The ratio between the drawn and normalized entrance separations sets a common display scale for offsets and mission radii. All locations are approximate. The API retains the original coordinates and radii for validation.
 
-Use the original layers under the project's terms. No source artwork, sponsor logos, third-party screenshots or licensed photo library are included in these assets. The source plans and local review comparisons are reference material only. Seek permission for redistribution of third-party artwork. Video previews use the API thumbnail URLs. The fixtures return unrelated sample photographs.
+The separate July 2025 fixture projection rotates offsets around `st_main` by 180 degrees at 690 illustration pixels per normalized unit. Only the explicit mock setting enables that projection. Its single recording snapshot is displayed at its exact timestamp.
 
-## Data boundary
+## Recordings and missions
 
-The contract fixtures describe July 2025, including just one map snapshot at 22:06 on 10 July. The histogram covers a different granularity. Show the snapshot only within its five-minute window. Counts in the stage sheet use the matched setlist IDs, excluding the unmatched recording. Heat sums Gaussian contributions from the map endpoint with a 44-unit standard deviation. Colors are relative to the window peak with a minimum peak of two. This measures recording activity only.
+The heatmap sums Gaussian contributions from the selected five-minute recording window on a 192 × 128 indexed PNG. Each cell covers 8 × 8 illustration pixels. The colors are relative to that window's peak. They describe accepted recordings only. The organizer map weights each sample by its recording count for the selected reporting period.
 
-`CoordinateAdapter.ts` rotates the 2025 mock offsets around `st_main` by 180 degrees at 690 plan units per normalized unit to illustrate a stage-facing audience. It preserves the input IDs and relative displacements. This projection applies only to the 2025 fixture.
+The recording timeline and the mission clock are independent. The server's festival clock and freeze flag take precedence when replay is configured. The blue position is local to the map. Selecting a mission or recentering changes the camera only. Upload and Replay continue to use their API identifiers. Video timestamps, GPS and validation stay in the existing pipeline.
 
-The 2026 API uses normalized plan coordinates (x × 1080, y × 1020). Stage names and plan labels identify the corresponding stage IDs. Performances and recordings are associated by stage and song IDs. The illustration has no surveyed GPS calibration.
-
-## Festival clock
-
-For the API demo, set `EXPO_PUBLIC_USE_MOCKS=false` and match `EXPO_PUBLIC_DEMO_TIME` to the backend's `DEMO_NOW`. Set `EXPO_PUBLIC_DEMO_STARTED_AT` in the local Expo environment to the API worker's actual UTC launch timestamp. Refresh this value when the worker restarts. Leave both time variables unset for real time.
-
-The API supplies mission windows but has no simulation clock endpoint. With no worker timestamp the client begins at the configured replay time and can only estimate the current time from observed ten-minute mission windows. A replay selection changes the recording window. Mission eligibility continues to follow festival time.
-
-## Mission navigation
-
-The annotated Crowdly screenshot places the example at about (516,434) in a displayed plan from (24,230) to (610,783). This becomes (906,376) in the shared world. The 2025 fixture’s available mission projects to (438,516). Its accessible approach is approximately (431,506) on the public path inside the fixture radius. The underlying mission ID and coordinates stay unchanged.
-
-`navigation/WalkingGraph.ts` traces a subset of the illustrated pedestrian corridors. Adjacent vertices have Euclidean edge lengths in world units. The lower entrance stops before a canopy whose public through-access is unknown. A* projects the origin onto a nearby corridor and the destination onto a path within the mission radius. It never adds an off-path segment to the building or pin. The graph is for demonstration. Real pedestrian access, closures, accessibility and barriers require organizer review.
-
-The demo assumes a 600 m wide scenario over 1080 plan units. This is a simulation setting, independent of GPS. Walking time uses 1.2 m/s, rounded up to whole minutes. Simulated playback runs at 15×. After a detour the total includes the distance already walked and the new route, excluding the manual relocation. Activity heat never alters routing costs.
-
-For real navigation, pair survey-quality WGS84 positions with identifiable plan coordinates at both entrances, multiple path intersections and stages spread across the site. Use at least three non-collinear pairs for an affine fit and independent retained landmarks to measure error. Check orientation and local scale against surveyed walkway lengths. A distorted plan may require local transforms and per-edge distances. Supply the verified venue boundary, headings, actual mission positions/radii in the same frame and organizer-approved walkable paths before enabling live routes. The 2026 bounds are only a coarse rejection check.
-
-GPS is opt-in and foreground only. No raw location or route is sent to the Crowdly API or saved. In the absence of a verified projection, a fix inside the coarse bounds produces a calibration message. A simulated walk never validates a mission. Arrival opens the existing upload route with the original mission ID only when the user chooses to upload.
+`navigation/WalkingGraph.ts` builds an undirected network from the supplied walkway polylines. The bends around the west plaza, main lawn and east food court were adjusted to follow the paths around planted islands and stalls. Only named endpoints connect edges. A* starts at the configured position and finishes at a named approach or a connected path inside the projected mission radius. The audience lawn between the main VIP deck and the eastern stands uses the same plaza approach as the Main Stage. The preview stops at the plaza even when the highlighted filming area lies farther onto the lawn. An unreachable target stays selected without a connecting line. These routes illustrate the drawing and have no verified physical scale.
 
 ## Interaction references
 
