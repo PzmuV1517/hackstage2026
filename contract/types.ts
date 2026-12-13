@@ -11,16 +11,28 @@ export interface User {
 export interface Profile extends User {
   email: string;
   name: string;
-  birthday: string; // YYYY-MM-DD
+  birthday: string | null; // YYYY-MM-DD
+  avatarUrl: string | null;
+  role: 'user' | 'moderator' | 'admin';
+  currentAgreementVersion: string;
   agreement: AgreementRecord | null;
 }
 
-export const CONTENT_VERSION = '1.0';
-export type Acceptance = { accepted: true; version: typeof CONTENT_VERSION };
+export type AgreementDocument = {
+  id: string; version: string; agreementType: 'content'; document: string; documentHash: string; effectiveAt: ISODate;
+};
+export type HistoricalAgreement = AgreementRecord & {
+  id: string; agreementId: string | null; document: string | null; documentHash: string | null;
+};
+export type DeviceSession = {
+  id: string; device: string; createdAt: ISODate; lastActivityAt: ISODate; expiresAt: ISODate; current: boolean;
+};
+export type ProfileEdit = { currentPassword: string; name?: string; username?: string; avatarUrl?: string | null };
+export type Acceptance = { accepted: true; version: string };
 export type AgreementRecord = { accepted: true; version: string; acceptedAt: ISODate };
 export type RightsRequest = 'access' | 'correction' | 'erasure' | 'restriction' | 'content';
-export type SignUp = Pick<Profile, 'email' | 'username' | 'name' | 'birthday'> & { password: string; agreement: Acceptance };
-export type SignIn = { identifier: string; password: string };
+export type SignUp = Pick<Profile, 'email' | 'username'> & Partial<Pick<Profile, 'name' | 'birthday'>> & { password: string; agreement: Acceptance };
+export type SignIn = { identifier: string; password: string; otp?: string };
 export type Session = { profile: Profile; token: string | null };
 
 export interface Festival {
@@ -75,7 +87,7 @@ export interface Video {
   username: string;
   status: VideoStatus;
   rejectReason: RejectReason | null;
-  uploadedAt: ISODate;
+  uploadedAt: ISODate | null;
   capturedAt: ISODate | null;
   durationS: number | null;
   url: string;
@@ -244,7 +256,7 @@ export interface ReplayMoment {
   id: string; // "song:<songPlayId>" or "moment:<first video id>"
   title: string; // "Artist · Song" when synced, else the artist on that stage at that time, else the stage
   stage: string | null; // nearest stage to the videos
-  startsAt: ISODate | null; // first and last recording time, festival local time
+  startsAt: ISODate | null; // festival local time, rounded down to the minute
   endsAt: ISODate | null;
   songPlayId: string | null; // set: open the multicam player for this song
   videos: { videoId: string; username: string; capturedAt: ISODate | null; durationS: number | null; url: string; thumbnailUrl: string | null }[];

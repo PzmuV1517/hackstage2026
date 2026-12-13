@@ -11,24 +11,34 @@ Changes go through a PR that touches only `contract/` and is approved by 1 FE + 
 - **Durations and offsets** are numbers in seconds (floats) and always end in `S` (`durationS`, `songStartS`).
 - **Map positions** are `x`, `y` in `0..1` relative to the festival bounds (`x` = west→east, `y` = north→south, so `0,0` is the top-left of the map). The backend converts GPS to this, and the frontend never does geo math.
 - **Media URLs** (`url`, `thumbnailUrl`, `audioUrl`) are absolute. Use them as-is.
-- Errors: HTTP status + `{ "error": "message" }`.
-- Lists: `{ "items": [...] }`.
-- **Sessions** last 30 days. Native apps send `Authorization: Bearer <token>`. Browsers send `X-Crowdly-Client: web` and include credentials for session requests and protected routes. The API sets an HttpOnly cookie and returns `token: null` for browsers. Use HTTPS in deployment and list the web origin in `CORS_ORIGINS`.
-- `Profile` includes the signed-in user's private email, name and birthday. Public `User` responses contain only id, username and creation time. Passwords and session tokens are never part of a profile.
-- Sign-up requires an email, a username (1–32 letters, numbers, underscores, dots or hyphens), a name (1–100 characters), a birthday (`YYYY-MM-DD`, no future dates) and a password (8–128 characters). Email and username are unique ignoring case. Legacy username-only records are reserved and cannot sign in.
-
-- Sign-up also requires `agreement: { "accepted": true, "version": "1.0" }`. Missing, stale, false or coerced values return 422. Private profiles include the latest `agreement` with its server-issued `acceptedAt`, or null. Version changes require a new explicit acceptance. Keep prior versions and timestamps. Public profiles never include agreement data.
-- Existing accounts can sign in and manage media without accepting. Uploads and new renders require current acceptance (403). Only recordings whose contributor has accepted the current version can be used in new exports. The agreement covers core replay and clip functionality only. Preserve the wording for each version and obtain professional review before production.
+- Errors carry `{ error: string, code: string }`. Clients can handle `INVALID_CREDENTIALS`, `INVALID_INPUT`, `AGREEMENT_REQUIRED`, `AGREEMENT_VERSION_OUTDATED`, `SESSION_EXPIRED`, `ACCOUNT_DISABLED`, `RATE_LIMITED`, `MFA_REQUIRED`, `PASSWORD_RESET_REQUIRED`, `FORBIDDEN`, `TOKEN_EXPIRED`, `TOKEN_INVALID`, `NOT_FOUND` and `UNAVAILABLE`. Validation never echoes submitted credentials. Lists use `{ items: [...] }`.
+- Unless marked public, all routes require a live session and an active account. Web requests include credentials and `X-Crowdly-Client: web`. Mutations require an exact trusted Origin. The host-only HttpOnly cookie is scoped to `/api`. Web sessions return `token: null`. Native clients use the same opaque session as a Bearer credential in SecureStore. Default limits are 24 hours idle and 30 days absolute. A new login rotates the presented session.
+- Privileged sign-in requires `otp` from an enrolled authenticator. Organizer endpoints require moderator or admin, vision settings require admin. The server never accepts role, status or user ID as authority.
+- Registration takes email, username (1–32 letters, marks, digits, dot, hyphen or underscore), password (15–256 characters) and `agreement: { accepted: true, version: string }`. Name and birthday (YYYY-MM-DD) remain on the form. Account identifiers are unique ignoring case. Username-only legacy records are reserved. Registration signs in immediately. Duplicate usernames and email addresses return 409 without modifying an existing account. Email addresses are unconfirmed and must never establish identity or grant privileges.
+- `Profile` is private and includes the latest acceptance and current agreement version. Require current acceptance for uploads, posted clip claims and new renders. Agreement documents are versioned, with SHA-256 over the UTF-8 document. A new version needs explicit acceptance. Never infer license permissions from existing media.
+- Only share current licensed, accepted festival previews. Other viewers do not receive upload or capture timestamps, GPS data, originals, private libraries or exports. Signed URLs expire. Re-fetch the authorized resource to renew. Studio audio uses signed `/media/songs/{id}.mp3` URLs. Deletion excludes future reuse while prior collaborative exports may require manual rights review.
 - Owner libraries include the festival name and start time for accepted recordings and completed exports when known. Count distinct editions by name and start. Only ready clips with media count as stitches. Legacy records can have missing dates, thumbnails, source counts or durations. Deleting a recording removes its sync segments and stored media, but does not recall distributed copies or previously rendered clips.
 
 ## Endpoints
 
 | Method | Path | Body / query | Returns | Mock |
 |---|---|---|---|---|
-| POST | `/api/users` | `SignUp` | `Session` (201), duplicate email or username (409) | `session.json` |
-| POST | `/api/sessions` | `SignIn` with email or username in `identifier` | `Session` (200), invalid credentials (401) | `session.json` |
+| POST | `/api/users` | public `SignUp` | `Session` (201), identifier unavailable (409) | `session.json` |
+| POST | `/api/sessions` | public `SignIn` with email or username in `identifier` | `Session` (200), invalid credentials (401) | `session.json` |
 | GET | `/api/sessions/current` | session required | `Profile` (200), invalid or expired session (401) | `profile.json` |
 | POST | `/api/sessions/current/agreement` | `Acceptance`, session required | `Profile` (200), idempotent for a version | `profile.json` |
+| POST | `/api/auth/forgot-password` | public `{ email }` | generic 204 | – |
+| POST | `/api/auth/reset-password` | public `{ token, password }` | 204, revokes sessions | – |
+| GET | `/api/auth/sessions` | – | `{ items: DeviceSession[] }` | – |
+| DELETE | `/api/auth/sessions/{id}` | own session UUID | 204 | – |
+| POST | `/api/auth/logout-all` | – | 204 | – |
+| PATCH | `/api/account/profile` | `ProfileEdit` with currentPassword | `Profile` | – |
+| POST | `/api/account/change-password` | `{ currentPassword, password }` | 204, sign in again | – |
+| POST | `/api/account/change-email` | `{ currentPassword, email }` | 204, updates immediately, revokes sessions and reset links, alerts old address | – |
+| POST | `/api/account/export` | `{ currentPassword }` | owner JSON, profile, sessions, events, contributions, claims, requests and agreement history | – |
+| DELETE | `/api/account` | `{ currentPassword }` | 204, closed, rights review queued | – |
+| GET | `/api/agreements/current` | public | `AgreementDocument` | – |
+| GET | `/api/account/agreements` | – | `{ items: HistoricalAgreement[] }` | – |
 | POST | `/api/rights-requests` | `{ kind: RightsRequest }`, session required | Queued for manual review (204), one open request per kind | no body |
 | DELETE | `/api/sessions/current` | current session | Revoke this session and clear the browser cookie (204) | no body |
 | GET | `/api/users/{id}` | – | `User` | `user.json` |
@@ -36,15 +46,15 @@ Changes go through a PR that touches only `contract/` and is approved by 1 FE + 
 | GET | `/api/users/{id}/clips` | owner's session required | `{ items: LibraryClip[] }`, newest first | `user-clips.json` |
 | DELETE | `/api/videos/{id}` | owner's session required | 204, 404 if unavailable, 409 while processing | no body |
 | DELETE | `/api/clips/{id}` | owner's session required | 204, 404 if unavailable, 409 while rendering | no body |
-| GET | `/api/festival` | – | `Festival` (bounds, stages, places) | `festival.json` |
+| GET | `/api/festival` | public | `Festival` (bounds, stages, places) | `festival.json` |
 | GET | `/api/performances` | – | `{ items: Performance[] }` with setlists | `performances.json` |
 | GET | `/api/map` | `?at=<ISO>&windowS=300` | `MapSnapshot`: accepted videos recorded in `[at - windowS/2, at + windowS/2]` | `map.json` |
 | GET | `/api/activity` | `?from=<ISO>&to=<ISO>&bucketS=60` | `{ items: ActivityBucket[] }` (timeline histogram + dashboard chart) | `activity.json` |
 | POST | `/api/videos` | multipart: `file` (original video), optional `missionId`; session required | `Video` with `status: "processing"` (202) | `video-processing.json` |
 | GET | `/api/videos/{id}` | – | `Video`. Poll every 3 s while `processing` | `video-accepted.json`, `video-rejected.json` |
-| GET | `/api/replay` | – | `{ items: ReplayMoment[] }`: accepted uploads grouped into moments (same song = one multicam moment; otherwise same stage within 10 minutes), newest first | `replay.json` |
+| GET | `/api/replay` | – | `{ items: ReplayMoment[] }`: licensed previews grouped by song or by stage within 10 minutes, newest first. Moment times use minute precision. Only the owner sees the recording timestamp. | `replay.json` |
 | GET | `/api/song-plays/{id}/multicam` | – | `Multicam` | `multicam.json` |
-| GET | `/api/missions` | `?userId=<id>` | `{ items: Mission[] }` | `missions.json` |
+| GET | `/api/missions` | current session | `{ items: Mission[] }` | `missions.json` |
 | POST | `/api/clips` | `{ songPlayId: string, edit?: ClipEdit }`, session required | `Clip` with `status: "rendering"` (202) | `clip-rendering.json` |
 | GET | `/api/clips/{id}` | owner's session required | `Clip`. Poll every 3 s while `rendering` | `clip-ready.json` |
 | GET | `/api/dashboard` | – | `Dashboard` (organizer) | `dashboard.json` |
@@ -127,7 +137,7 @@ STORE_STAFF_IDS=
 STORE_DEMO=0
 ```
 
-Run `alembic upgrade head` in the backend before enabling the Store. Migration 0007 creates an empty catalog. Configure `STORE_ORGANIZER_IDS` and `STORE_STAFF_IDS` with comma-separated **user IDs** from existing Crowdly accounts on the API server. Restart the API after changing permissions. Both lists default to empty. Organizers can manage inventory and validate tickets. Staff can inspect and use tickets. Regular accounts have no administrative access. These roles apply to Store routes only.
+Run `alembic upgrade head` in the backend before enabling the Store. Migration 0007 creates an empty catalog. Configure `STORE_ORGANIZER_IDS` and `STORE_STAFF_IDS` with comma-separated **user IDs** from existing Crowdly accounts on the API server. Restart the API after changing permissions. Both lists default to empty. Organizers can manage inventory and validate tickets. Staff can inspect and use tickets. Regular accounts have no administrative access. These roles apply to Store routes only. Production staff and organizers also require an enrolled authenticator.
 
 Open `/organizer/rewards` after signing in. An organizer sets the points cost, total capacity, per-attendee limit, minimum number of passed claims, cover, benefits, conditions, location, activation and time window. Send offset-aware ISO timestamps. The server uses its own clock with an inclusive start and exclusive end. The Store displays festival dates in Europe/Bucharest. A revision conflict or a capacity smaller than the number already issued returns 409. Deactivation and edits affect future purchases only.
 
