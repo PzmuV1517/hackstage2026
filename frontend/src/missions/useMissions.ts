@@ -31,7 +31,7 @@ function present(items: Mission[], festival: Festival, at: string, session: Sess
       mission, status, estimate,
       location: site?.name ?? (chorus ? 'Left side of the stage' : 'Mission area'),
       image: stand ? require('./assets/stand.jpg') : require('./assets/stage.jpg'),
-      description: stand && USE_MOCKS ? 'From the stand, frame the crowd with the stage in the background.'
+      description: mission.instructions ? mission.instructions : stand && USE_MOCKS ? 'From the stand, frame the crowd with the stage in the background.'
         : chorus ? 'Capture the crowd singing along as the chorus begins.'
         : 'Record the moment at the mission location during the recording window.',
     };

@@ -124,6 +124,9 @@ export interface Multicam {
 }
 
 export interface Mission {
+  instructions?: string;
+  points?: number;
+  review?: 'pending' | 'approved' | 'rejected' | null;
   id: string;
   title: string; // "Film the crowd from the Coca-Cola stand"
   x: number;
@@ -148,7 +151,7 @@ export interface Clip {
 }
 
 type Contribution = { festival: Pick<Festival, 'name' | 'startsAt'> | null };
-export type LibraryVideo = Video & Contribution;
+export type LibraryVideo = Video & Contribution & { publicReplay?: boolean };
 export type LibraryClip = Clip & Contribution & {
   createdAt: ISODate | null;
   thumbnailUrl: string | null;
@@ -157,6 +160,8 @@ export type LibraryClip = Clip & Contribution & {
 };
 
 export interface Dashboard {
+  demo?: boolean;
+  vision?: boolean;
   videos: { total: number; processing: number; accepted: number; rejected: number };
   rejectReasons: Record<RejectReason, number>;
   locationSources: { metadata: number; apriltag: number };

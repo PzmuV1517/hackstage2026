@@ -10,6 +10,7 @@ import { color, fonts, ui } from '../../../../src/theme';
 import { styles } from '../../../../src/missions/styles';
 import { Category, Cover, Empty, StorePage, s } from '../../../../src/missions/store/StoreUI';
 import { blocked, period, points } from '../../../../src/missions/store/model';
+import { useAccount } from '../../../../src/player/account';
 import { useStore } from '../../../../src/missions/store/useStore';
 
 const tabs = [{ label: 'All' }, { label: 'Freebies' }, { label: 'Perks' }, { label: 'Discounts' }];
@@ -18,6 +19,7 @@ const types = [null, 'freebie', 'perk', 'discount'];
 function StoreHeader({ data }: { data: RewardStore }) {
   const [open, toggle] = useState(false);
   const small = useWindowDimensions().width < 380;
+  const guest = !useAccount()?.user;
   const active = data.vouchers.filter(item => item.status === 'active').length;
   return <>
     <View style={[ui.between, { gap: small ? 5 : 11 }]}>
@@ -57,7 +59,7 @@ function StoreHeader({ data }: { data: RewardStore }) {
         <Press accessibilityLabel="Points and transaction history" style={[ui.row, css.balance]}
           onPress={() => router.push('/missions/wallet')}>
           <Sparkle size={18} color={color.accent} />
-          <Label style={[s.amount, { fontSize: small ? 15 : 17 }]}>{points(data.available)}</Label>
+          <Label style={[s.amount, { fontSize: small ? 15 : 17 }]}>{guest ? 'Sign in' : points(data.available)}</Label>
         </Press>
       </View>
       <Label style={[styles.body, { color: '#e0dde4', fontSize: small ? 13 : 15 }]}>Spend your points on freebies, perks and discounts.</Label>
@@ -66,7 +68,7 @@ function StoreHeader({ data }: { data: RewardStore }) {
 }
 
 function RewardCard({ item, data }: { item: Reward; data: RewardStore }) {
-  const reason = blocked(item, data);
+  const reason = useAccount()?.user ? blocked(item, data) : null;
   const tiny = useWindowDimensions().width < 380;
   return <Press onPress={() => router.push({ pathname: '/missions/store/detail', params: { id: item.id } })}
     accessibilityLabel={[item.title, points(item.points), reason || item.remaining + ' left', period(item)].join(', ')}

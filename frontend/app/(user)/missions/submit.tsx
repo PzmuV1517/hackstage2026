@@ -5,7 +5,7 @@ import { useEvent } from 'expo';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { ArrowLeftRight, Check, Film, Upload, Video as Camera } from 'lucide-react-native';
 import type { Video } from '../../../../contract/types';
-import { claimChallenge, uploadVideo, USE_MOCKS } from '../../../src/api';
+import { getUserVideos, submitRecording, claimChallenge, uploadVideo, USE_MOCKS } from '../../../src/api';
 import { Press } from '../../../src/components/AnimatedTabs';
 import { Label } from '../../../src/components/UI';
 import { Requirements } from '../../../src/missions/MissionDetails';
@@ -65,6 +65,22 @@ function UploadForm({ item }: { item?: Objective }) {
   const [issue, setIssue] = useState('');
   const [agreement, showAgreement] = useState(false);
   const [video, setVideo] = useState<Video>();
+  const [owned, setOwned] = useState<Video[]>();
+  async function submitExisting(id?: string) {
+    if (!location || !user || busy) return;
+    setIssue('');
+    setBusy('submitting');
+    try {
+      if (!id) {
+        const library = await getUserVideos(user.id);
+        setOwned(library.items.filter(v => v.status === 'accepted' && !v.missionId));
+      } else {
+        setVideo(await submitRecording(id, location.mission.id));
+        reload();
+      }
+    } catch (e) { setIssue(message(e)); }
+    finally { setBusy(undefined); }
+  }
   const [saved, setSaved] = useState(false);
   const navigation = useNavigation();
   const mounted = useRef(true);
@@ -144,6 +160,13 @@ function UploadForm({ item }: { item?: Objective }) {
         <Label style={{ fontFamily: fonts.heading, fontSize: 17, lineHeight: 20 }}>{item.title}</Label>
       </View>
     </View>}
+    {location?.mission.instructions && !clip && <>
+      {!owned ? <LinkRow label="Use an approved upload instead" onPress={() => submitExisting()} /> :
+        owned.length ? owned.map(v => <Press key={v.id} disabled={!!busy} onPress={() => submitExisting(v.id)} style={ui.row}>
+          {v.thumbnailUrl && <Image source={{ uri: v.thumbnailUrl }} style={{ width: 52, height: 45 }} />}
+          <Label style={styles.small}>Submit {v.capturedAt ? new Date(v.capturedAt).toLocaleString() : v.id}</Label>
+        </Press>) : <Label style={styles.small}>No unassigned approved uploads yet.</Label>}
+    </>}
     {!!challenge?.claim?.reason && <Notice>{challenge.claim.reason}</Notice>}
     {clip ? <Preview key={clip.uri} clip={clip} replace={choose} busy={!!busy} /> :
       <Press accessibilityLabel="Choose video" disabled={!!busy} onPress={choose}

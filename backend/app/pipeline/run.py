@@ -40,6 +40,13 @@ def process_video(video_id, path):
             q("UPDATE videos SET thumb_key = %s WHERE id = %s", f"thumbs/{video_id}.jpg", video_id)
 
         meta = read_metadata(path) or {}
+        try:
+            stream = probe(path, "v:0")
+            q("""INSERT INTO video_details(video_id,width,height) VALUES(%s,%s,%s)
+                 ON CONFLICT(video_id) DO UPDATE SET width=excluded.width,height=excluded.height""",
+              video_id,stream["width"],stream["height"])
+        except Exception:
+            log.warning("Source dimensions unavailable for %s",video_id)
         lat, lng, source = meta.get("lat"), meta.get("lng"), "metadata"
         if lat is None:
             lat, lng = locate_by_apriltag(path) or (None, None)

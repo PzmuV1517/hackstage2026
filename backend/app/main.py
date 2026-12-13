@@ -16,8 +16,9 @@ from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app import account, auth, replay, rewards, security as sec, storage, tiktok
+from app import operations, programs
 from app.db import one, pool, q
-from app.festival import FESTIVAL, PERFORMANCES, SONG_PLAYS, song_play
+from app.festival import FESTIVAL, SONG_PLAYS, song_play
 from app.pipeline.filter import get_prompt, set_prompt
 from app.pipeline.missions import missions_for_user
 from app.pipeline.clips import resolve_shots
@@ -33,6 +34,7 @@ app.add_middleware(CORSMiddleware, allow_origins=list(sec.ORIGINS), allow_creden
 app.include_router(auth.router)
 app.include_router(account.router)
 app.include_router(rewards.router)
+app.include_router(operations.router)
 
 
 @app.exception_handler(StarletteHTTPException)
@@ -114,7 +116,10 @@ def user_videos(id: str, response: Response, user=Depends(auth.current_user)):
         raise HTTPException(403, "You can only view your own upload history.")
     response.headers["Cache-Control"] = "no-store"
     rows = q(VIDEO_SQL + " WHERE v.user_id = %s ORDER BY v.uploaded_at DESC", id)
-    return {"items": [video_out(r) | {"festival": contribution(r, (s["songPlayId"] for s in r["segments"]))} for r in rows]}
+    shared = {v["video_id"] for v in q("""SELECT d.video_id FROM video_details d JOIN videos v ON v.id=d.video_id
+                                        WHERE user_id=%s AND public_replay""",id)}
+    return {"items": [video_out(r) | {"publicReplay":r["id"] in shared,
+                        "festival": contribution(r, (s["songPlayId"] for s in r["segments"]))} for r in rows]}
 
 
 @app.get("/api/users/{id}/clips")
@@ -158,12 +163,12 @@ def remove_clip(id: str, user=Depends(auth.current_user)):
 
 @app.get("/api/festival")
 def festival():
-    return FESTIVAL
+    return programs.festival_plan()[0]
 
 
 @app.get("/api/performances")
 def performances(user=Depends(auth.current_user)):
-    return {"items": [{**p, "setlist": [signed_song(song) for song in p["setlist"]]} for p in PERFORMANCES]}
+    return {"items": [{**p, "setlist": [signed_song(song) for song in p["setlist"]]} for p in operations.schedule()[1]]}
 
 
 def signed_song(song):
@@ -183,11 +188,20 @@ def audio_file(id: str, expires: int = 0, signature: str = ""):
     return FileResponse(path, media_type="audio/mpeg")
 
 
+# Only owner-opted-in licensed previews are visible on the guest routes.
+def visible_to(user):
+    clause = "" if user else " AND EXISTS (SELECT 1 FROM video_details d WHERE d.video_id=v.id AND d.public_replay)"
+    return "WITH visible AS (SELECT * FROM licensed_videos v WHERE festival_name=%s AND festival_start=%s" + clause + ") "
+
+
+VISIBILITY = (FESTIVAL["name"], FESTIVAL["startsAt"])
+
+
 @app.get("/api/map")
 def map_snapshot(at: datetime, windowS: float = Query(300, gt=0, le=86400), user=Depends(auth.current_user)):
     half = timedelta(seconds=windowS / 2)
-    rows = q("""SELECT v.id, v.x, v.y, v.thumb_key, (SELECT s.song_play_id FROM segments s WHERE s.video_id = v.id ORDER BY s.song_start_s LIMIT 1) AS sp
-                FROM licensed_videos v WHERE v.x IS NOT NULL AND v.captured_at BETWEEN %s AND %s""", at - half, at + half)
+    rows = q(visible_to(user)+""" SELECT v.id, v.x, v.y, v.thumb_key, (SELECT s.song_play_id FROM segments s WHERE s.video_id = v.id ORDER BY s.song_start_s LIMIT 1) AS sp
+                FROM visible v WHERE v.x IS NOT NULL AND v.captured_at BETWEEN %s AND %s""", *VISIBILITY, at - half, at + half)
     return {"at": at, "windowS": windowS,
             "videos": [{"videoId": r["id"], "x": r["x"], "y": r["y"], "thumbnailUrl": storage.url(r["thumb_key"]), "songPlayId": r["sp"]} for r in rows]}
 
@@ -196,9 +210,9 @@ def map_snapshot(at: datetime, windowS: float = Query(300, gt=0, le=86400), user
 def activity(start: datetime = Query(alias="from"), to: datetime = Query(), bucketS: int = 60, user=Depends(auth.current_user)):
     if bucketS < 1 or (to - start).total_seconds() / bucketS > 5000:
         raise HTTPException(400, "bucketS too small for this range")
-    rows = q("""SELECT b AS at, count(v.id)::int AS count FROM generate_series(%s::timestamptz, %s::timestamptz, make_interval(secs => %s)) b
-                LEFT JOIN licensed_videos v ON v.captured_at >= b AND v.captured_at < b + make_interval(secs => %s)
-                GROUP BY b ORDER BY b""", start, to, bucketS, bucketS)
+    rows = q(visible_to(user)+""" SELECT b AS at, count(v.id)::int AS count FROM generate_series(%s::timestamptz, %s::timestamptz, make_interval(secs => %s)) b
+                LEFT JOIN visible v ON v.captured_at >= b AND v.captured_at < b + make_interval(secs => %s)
+                GROUP BY b ORDER BY b""", *VISIBILITY, start, to, bucketS, bucketS)
     return {"items": rows}
 
 
@@ -206,6 +220,7 @@ def activity(start: datetime = Query(alias="from"), to: datetime = Query(), buck
 
 @app.post("/api/videos", status_code=202)
 def upload_video(bg: BackgroundTasks, file: UploadFile, missionId: str | None = Form(None), user=Depends(auth.content_user)):
+    programs.check_upload(missionId,user)
     if missionId and len(missionId) > 100:
         raise HTTPException(400, "missionId too long")
     if not (file.content_type or "").startswith("video/"):
@@ -245,9 +260,10 @@ def get_video(id: str, user=Depends(auth.current_user)):
 
 @app.get("/api/videos")
 def list_videos(status: str | None = None, songPlayId: str | None = None, limit: int = Query(50, ge=1), user=Depends(auth.moderator)):
-    rows = q(VIDEO_SQL + """ WHERE u.account_status='active' AND (%s::text IS NULL OR v.status = %s)
+    rows = q(VIDEO_SQL + """ JOIN operations_videos a ON a.id=v.id
+             WHERE a.authorized AND a.festival_start=%s AND a.festival_name=%s AND (%s::text IS NULL OR v.status = %s)
              AND (%s::text IS NULL OR EXISTS (SELECT 1 FROM segments s WHERE s.video_id = v.id AND s.song_play_id = %s))
-             ORDER BY v.uploaded_at DESC LIMIT %s""", status, status, songPlayId, songPlayId, min(limit, 500))
+             ORDER BY v.uploaded_at DESC LIMIT %s""", FESTIVAL["startsAt"], FESTIVAL["name"], status, status, songPlayId, songPlayId, min(limit, 500))
     return {"items": [video_out(r) for r in rows]}
 
 
@@ -257,9 +273,8 @@ class Moderation(BaseModel):
 
 @app.patch("/api/videos/{id}")
 def moderate_video(id: str, body: Moderation, user=Depends(auth.moderator)):
-    reason = None if body.status == "accepted" else "moderated"
-    need(one("""UPDATE videos v SET status = %s, reject_reason = %s FROM users u
-                WHERE v.id = %s AND v.user_id=u.id AND u.account_status='active' RETURNING v.id""", body.status, reason, id))
+    operations.moderate(operations.Moderation(ids=[id],approved=body.status=="accepted",
+                        reason="Individual moderator decision"),"current",user)
     return video_out(need(one(VIDEO_SQL + " WHERE v.id=%s", id)))
 
 
@@ -268,13 +283,14 @@ def moderate_video(id: str, body: Moderation, user=Depends(auth.moderator)):
 @app.get("/api/replay")
 def replay_moments(user=Depends(auth.current_user)):
     """Moments built from the accepted uploads (see app/replay.py), newest first."""
-    rows = q("""SELECT v.id, v.user_id, u.username, v.x, v.y, v.captured_at, v.duration_s, v.thumb_key, v.preview_key AS media,
+    rows = q(visible_to(user)+""" SELECT v.id, v.user_id, u.username, v.x, v.y, v.captured_at, v.duration_s, v.thumb_key, v.preview_key AS media,
                        (SELECT s.song_play_id FROM segments s WHERE s.video_id = v.id ORDER BY s.duration_s DESC LIMIT 1) AS song
-                FROM licensed_videos v JOIN users u ON u.id = v.user_id""")
+                FROM visible v JOIN users u ON u.id = v.user_id""", *VISIBILITY)
     videos = [{"id": r["id"], "capturedAt": r["captured_at"], "x": r["x"], "y": r["y"], "songPlayId": r["song"], "row": r} for r in rows]
     items = []
-    for members in replay.group(videos):
-        title, stage, start, end = replay.describe(members)
+    plan, schedule = programs.festival_plan()
+    for members in replay.group(videos, plan["stages"]):
+        title, stage, start, end = replay.describe(members, plan["stages"], schedule)
         tz = datetime.fromisoformat(FESTIVAL["startsAt"]).tzinfo  # festival wall-clock time, not UTC
         # Only the uploader receives precise capture timestamps.
         start = start and start.astimezone(tz).replace(second=0, microsecond=0)
@@ -283,7 +299,7 @@ def replay_moments(user=Depends(auth.current_user)):
         items.append({"id": ("song:" + song) if song else "moment:" + members[0]["id"], "title": title, "stage": stage,
                       "startsAt": start, "endsAt": end, "songPlayId": song,
                       "videos": [{"videoId": v["id"], "username": v["row"]["username"],
-                                  "capturedAt": v["capturedAt"].astimezone(tz) if v["capturedAt"] and v["row"]["user_id"] == user["id"] else None,
+                                  "capturedAt": v["capturedAt"].astimezone(tz) if user and v["capturedAt"] and v["row"]["user_id"] == user["id"] else None,
                                   "durationS": v["row"]["duration_s"], "url": storage.url(v["row"]["media"]),
                                   "thumbnailUrl": storage.url(v["row"]["thumb_key"])}
                                  for v in sorted(members, key=lambda v: v["capturedAt"].timestamp() if v["capturedAt"] else 0)]})
@@ -294,9 +310,11 @@ def replay_moments(user=Depends(auth.current_user)):
 @app.get("/api/song-plays/{id}/multicam")
 def multicam(id: str, user=Depends(auth.current_user)):
     sp = need(song_play(id))
-    rows = q("""SELECT v.id, u.username, v.preview_key AS storage_key, v.x, v.y, s.song_start_s, s.video_start_s, s.duration_s
-                FROM segments s JOIN licensed_videos v ON v.id = s.video_id JOIN users u ON u.id = v.user_id
-                WHERE s.song_play_id = %s AND v.status = 'accepted' ORDER BY s.song_start_s""", id)
+    rows = q(visible_to(user)+""" SELECT v.id, u.username, v.preview_key AS storage_key, v.x, v.y, s.song_start_s, s.video_start_s, s.duration_s
+                FROM segments s JOIN visible v ON v.id = s.video_id JOIN users u ON u.id = v.user_id
+                WHERE s.song_play_id = %s AND v.status = 'accepted' ORDER BY s.song_start_s""", *VISIBILITY, id)
+    if not user and not rows:
+        raise HTTPException(404,"No public angles for this song.")
     return {"songPlay": signed_song(sp), "cameras": [
         {"videoId": r["id"], "username": r["username"], "url": storage.url(r["storage_key"]), "x": r["x"], "y": r["y"],
          "songStartS": r["song_start_s"], "videoStartS": r["video_start_s"], "durationS": r["duration_s"]} for r in rows]}
@@ -304,11 +322,18 @@ def multicam(id: str, user=Depends(auth.current_user)):
 
 @app.get("/api/missions")
 def missions(user=Depends(auth.current_user)):
-    rows = q(VIDEO_SQL + " JOIN licensed_videos l ON l.id=v.id")
+    rows = q(visible_to(user)+VIDEO_SQL + " JOIN visible l ON l.id=v.id", *VISIBILITY)
     videos = [{"id": r["id"], "userId": r["user_id"], "status": r["status"], "durationS": r["duration_s"], "segments": r["segments"],
                "capturedAt": r["captured_at"] and r["captured_at"].isoformat(),
                "location": r["x"] is not None and {"x": r["x"], "y": r["y"]} or None} for r in rows]
-    return {"items": missions_for_user(user["id"], FESTIVAL, PERFORMANCES, videos)}
+    plan, shows = programs.festival_plan()
+    uid = user["id"] if user else None
+    at = operations.event_time()
+    result = {"items": programs.published(uid) + missions_for_user(uid or "guest", plan, shows, videos, at)}
+    if operations.DEMO and os.getenv("DEMO_NOW"):
+        result["eventTime"] = at
+        result["frozen"] = os.getenv("DEMO_CLOCK") == "frozen"
+    return result
 
 
 class Shot(BaseModel):
@@ -359,16 +384,23 @@ def dashboard(user=Depends(auth.moderator)):
     counts = one("""SELECT count(*)::int AS total, count(*) FILTER (WHERE status = 'processing')::int AS processing,
                     count(*) FILTER (WHERE status = 'accepted')::int AS accepted, count(*) FILTER (WHERE status = 'rejected')::int AS rejected,
                     count(*) FILTER (WHERE status = 'accepted' AND location_source = 'metadata')::int AS metadata,
-                    count(*) FILTER (WHERE status = 'accepted' AND location_source = 'apriltag')::int AS apriltag FROM videos""")
+                    count(*) FILTER (WHERE status = 'accepted' AND location_source = 'apriltag')::int AS apriltag FROM videos
+                    WHERE festival_name=%s AND festival_start=%s""", *VISIBILITY)
     reasons = {r: 0 for r in ("missing_metadata", "outside_festival", "not_festival", "unusable", "no_song_match", "duplicate", "moderated", "processing_failed")}
-    reasons |= {r["reject_reason"]: r["n"] for r in q("SELECT reject_reason, count(*)::int AS n FROM videos WHERE status = 'rejected' GROUP BY 1")}
+    reasons |= {r["reject_reason"]: r["n"] for r in q("""SELECT reject_reason, count(*)::int AS n FROM videos
+               WHERE status = 'rejected' AND festival_name=%s AND festival_start=%s GROUP BY 1""", *VISIBILITY)}
     cams = {r["song_play_id"]: r["n"] for r in q("""SELECT s.song_play_id, count(DISTINCT s.video_id)::int AS n FROM segments s
-                                                    JOIN videos v ON v.id = s.video_id WHERE v.status = 'accepted' GROUP BY 1""")}
+                                                    JOIN licensed_videos v ON v.id = s.video_id
+                                                    WHERE festival_name=%s AND festival_start=%s GROUP BY 1""", *VISIBILITY)}
     # ponytail: top moments = busiest minutes by accepted uploads; BE2 can swap in audio-based moments
-    top = q("""SELECT date_trunc('minute', v.captured_at) AS at, count(*)::int AS count, min(s.song_play_id) AS "songPlayId"
-               FROM videos v LEFT JOIN segments s ON s.video_id = v.id WHERE v.status = 'accepted' AND v.captured_at IS NOT NULL GROUP BY 1 ORDER BY 2 DESC LIMIT 5""")
+    top = q("""SELECT date_trunc('minute', v.captured_at) AS at, count(DISTINCT v.id)::int AS count, min(s.song_play_id) AS "songPlayId"
+               FROM licensed_videos v LEFT JOIN segments s ON s.video_id = v.id
+               WHERE v.festival_name=%s AND v.festival_start=%s AND v.captured_at IS NOT NULL
+               GROUP BY 1 ORDER BY 2 DESC LIMIT 5""", *VISIBILITY)
     return {
         "videos": {k: counts[k] for k in ("total", "processing", "accepted", "rejected")},
+        "demo": operations.DEMO,
+        "vision": bool(os.getenv("VISION_URL")),
         "rejectReasons": reasons,
         "locationSources": {"metadata": counts["metadata"], "apriltag": counts["apriltag"]},
         "songPlays": [{"songPlayId": id, "title": sp["title"], "artist": sp["artist"], "cameras": cams.get(id, 0)} for id, sp in SONG_PLAYS.items()],
@@ -516,3 +548,84 @@ def tiktok_callback(profileId: str = "", accountId: str = "", username: str = ""
 @app.delete("/api/tiktok", status_code=204)
 def tiktok_disconnect(user=Depends(auth.current_user)):
     q("UPDATE users SET tiktok_account_id = NULL, tiktok_username = NULL WHERE id = %s", user["id"])
+
+
+class ReplaySharing(BaseModel):
+    public: bool = Field(strict=True)
+
+
+@app.put("/api/videos/{id}/sharing")
+def set_sharing(id: str, body: ReplaySharing, user=Depends(auth.current_user)):
+    # Withdrawing permission must also work if the current agreement has changed.
+    row = one("""INSERT INTO video_details(video_id,public_replay)
+               SELECT id,%s FROM videos v WHERE id=%s AND user_id=%s AND
+               (NOT %s OR EXISTS(SELECT 1 FROM licensed_videos l WHERE l.id=v.id))
+               ON CONFLICT(video_id) DO UPDATE SET public_replay=excluded.public_replay
+               RETURNING public_replay AS public""",body.public,id,user["id"],body.public)
+    return need(row)
+
+
+@app.get("/api/public/performances")
+def public_performances():
+    # The public timetable does not grant access to standalone master tracks.
+    return {"items":[{**s,"setlist":[dict(t,audioUrl="") for t in s["setlist"]]} for s in operations.schedule()[1]]}
+
+
+@app.get("/api/public/map")
+def public_map(at: datetime, windowS: float = Query(300,gt=0,le=86400)):
+    return map_snapshot(at,windowS,None)
+
+
+@app.get("/api/public/activity")
+def public_activity(start: datetime = Query(alias="from"),to: datetime = Query(),bucketS: int=60):
+    return activity(start,to,bucketS,None)
+
+
+@app.get("/api/public/replay")
+def public_replay():
+    return replay_moments(None)
+
+
+@app.get("/api/public/videos/{id}")
+def public_preview(id: str):
+    row=need(one(visible_to(None)+VIDEO_SQL+" JOIN visible l ON v.id=l.id WHERE v.id=%s",*VISIBILITY,id))
+    return dict(video_out(row),capturedAt=None,uploadedAt=None,missionId=None,tags=[],userId="")
+
+
+@app.get("/api/public/song-plays/{id}/multicam")
+def public_multicam(id: str):
+    return multicam(id,None)
+
+
+@app.get("/api/public/missions")
+def public_missions():
+    return missions(None)
+
+
+@app.get("/api/public/challenges")
+def public_challenges():
+    return {"items":[challenge_out(c,None) for c in tiktok.CHALLENGES.values()],
+            "points":0,"tiktok":{"connected":False,"username":None}}
+
+
+@app.get("/api/public/rewards")
+def public_rewards():
+    return rewards.store(None)
+
+
+
+class Assignment(BaseModel):
+    mission: str = Field(pattern=r"^field_[a-f0-9-]{36}$")
+
+
+@app.post("/api/videos/{id}/mission")
+def submit_existing(id: str, body: Assignment, user=Depends(auth.content_user)):
+    """Associate an unassigned licensed upload without submitting its original bytes twice."""
+    programs.check_upload(body.mission,user)
+    linked=one("""UPDATE videos v SET mission_id=%s WHERE v.id=%s AND v.user_id=%s
+               AND v.mission_id IS NULL AND v.festival_name=%s AND v.festival_start=%s
+               AND EXISTS(SELECT 1 FROM licensed_videos l WHERE l.id=v.id)
+               RETURNING v.id""",body.mission,id,user["id"],*VISIBILITY)
+    if not linked:
+        raise HTTPException(409,"Choose one of your unassigned approved recordings.")
+    return video_out(one(VIDEO_SQL+" WHERE v.id=%s",id))

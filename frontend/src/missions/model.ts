@@ -52,8 +52,8 @@ export function localObjective(site: MissionItem, active?: string): Objective {
   const walking = status === 'Available' && mission.id === active;
   return {
     key: 'location:' + mission.id, kind: 'location', site, title: mission.title, description, image,
-    group: mission.completed ? 'Completed' : walking ? 'In Progress' : 'Discover',
-    status: walking ? 'Navigating' : status,
+    group: mission.completed ? 'Completed' : mission.review === 'pending' ? 'In Review' : walking ? 'In Progress' : 'Discover',
+    status: mission.review === 'pending' ? 'In review' : mission.review === 'rejected' ? 'Try again' : walking ? 'Navigating' : status,
     action: mission.completed ? 'View result' : walking ? 'Continue mission' : 'View mission',
   };
 }

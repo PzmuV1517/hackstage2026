@@ -102,7 +102,7 @@ def wallet(conn, uid):
 
 @router.get("")
 def store(user=Depends(current_user)):
-    uid = user["id"]
+    uid = user["id"] if user else None
     with pool.connection() as conn, conn.transaction():
         conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         balance = wallet(conn, uid)
@@ -112,7 +112,7 @@ def store(user=Depends(current_user)):
             , CASE WHEN used_at IS NULL AND ends_at > statement_timestamp() THEN code END AS code
             FROM reward_vouchers WHERE user_id = %s ORDER BY issued_at DESC""", (uid,)).fetchall()
         demo = os.getenv("STORE_DEMO") == "1" or bool(os.getenv("DEMO_FAKE_CHALLENGES", "").strip())
-        return {**balance, "available": balance["earned"] - balance["spent"], "role": role(user),
+        return {**balance, "available": balance["earned"] - balance["spent"], "role": role(user) if user else "attendee",
                 "asOf": now, "items": offers, "vouchers": tickets, "demo": demo}
 
 

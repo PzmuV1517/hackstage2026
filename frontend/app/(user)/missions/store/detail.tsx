@@ -74,16 +74,17 @@ function Detail({ item, data, owner, refresh }: {
               <Label style={s.link}>{item.remaining.toLocaleString('en-US')} left</Label>
             </View>
           </View>
-          <View style={[ui.between, ui.line, { paddingTop: 8, flexWrap: 'wrap' }]}>
+          {owner !== 'guest' && <View style={[ui.between, ui.line, { paddingTop: 8, flexWrap: 'wrap' }]}>
             <Label style={s.small}>Balance · {points(data.available)}</Label>
             <Label style={s.small}>{remaining < 0 ? points(-remaining) + ' short' : 'After · ' + points(remaining)}</Label>
-          </View>
+          </View>}
         </View>
         {!!error && !confirm && <Notice>{error}</Notice>}
+        {owner === 'guest' && !USE_MOCKS ? <StoreAction label="Sign in to redeem" onPress={() => router.navigate('/profile')} /> :
         <StoreAction disabled={!!reason || busy} label={reason || (USE_MOCKS ? 'Preview for ' : 'Redeem for ') + points(item.points)}
-          onPress={() => { setError(''); setConfirm(true); }} />
+          onPress={() => { setError(''); setConfirm(true); }} />}
         {item.claimed > 0 && <StoreAction secondary icon={Gift} label="View in My Rewards" onPress={() => router.push('/missions/store/mine')} />}
-        {remaining < 0 && <Press style={ui.control} onPress={() => router.dismissTo('/missions')}><Label style={s.link}>Earn points in Missions</Label></Press>}
+        {owner !== 'guest' && remaining < 0 && <Press style={ui.control} onPress={() => router.dismissTo('/missions')}><Label style={s.link}>Earn points in Missions</Label></Press>}
       </View>
     </View>
     <Modal visible={confirm} transparent animationType="fade" onRequestClose={() => { if (!busy) setConfirm(false); }}>

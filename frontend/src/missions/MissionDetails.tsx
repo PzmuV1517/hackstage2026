@@ -93,6 +93,7 @@ function Actions({ item }: { item: Objective }) {
     const { status, estimate, mission } = item.site;
     if (mission.completed) return <View style={ui.row}><CheckCircle2 size={20} color={color.accent} />
       <Label style={{ color: color.accent }}>Mission completed</Label></View>;
+    if (mission.review === 'pending') return <Label style={styles.body}>Submitted for organizer review.</Label>;
     if (status !== 'Available') return <Label style={styles.body}>
       {status === 'Ended' ? 'This recording window has ended.' : 'The recording window hasn’t opened yet.'}
     </Label>;

@@ -31,7 +31,7 @@ function useFeed() {
   }, [list]);
 
   const refresh = useCallback(async () => {
-    if (signedOut || (!USE_MOCKS && !account)) return;
+    if (!USE_MOCKS && !account) return;
     pending.current?.abort();
     const controller = new AbortController();
     pending.current = controller;
@@ -77,7 +77,7 @@ function useFeed() {
   const items = useMemo(() => [ // TikTok challenges first, in the server's order: the first one is the featured mission
     ...(list?.items ?? []).map(socialObjective),
     ...(local.items ?? []).map(site => localObjective(site, active?.id)),
-    ...previewObjectives,
+    ...(USE_MOCKS ? previewObjectives : []),
   ], [local.items, active?.id, list]);
 
   return { items, list, local, error, signedOut, account, refresh, update, previewLink,
@@ -100,7 +100,7 @@ export function useObjective() {
   const { missionId, challengeId, previewId, from } =
     useLocalSearchParams<{ missionId?: string; challengeId?: string; previewId?: string; from?: string }>();
   const feed = useObjectives();
-  if (previewId) {
+  if (previewId && USE_MOCKS) {
     const item = previewObjectives.find(value => value.key === 'preview:' + previewId);
     return { ...feed, item, missing: item ? undefined : 'This mission is unavailable.', fromMap: false, generic: false };
   }

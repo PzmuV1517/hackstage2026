@@ -17,13 +17,13 @@ export default function UserLayout() {
   const path = usePathname();
   const account = useAccount();
   if (!account) return null;
-  if (!account.user && path !== '/profile') return <Redirect href="/profile" />;
+  const publicPage = ['/','/map','/profile','/missions','/missions/detail','/missions/store','/missions/store/detail','/replay'].includes(path);
+  if (!account.user && !publicPage) return <Redirect href="/profile" />;
   const nested = path.startsWith('/missions/') && !path.startsWith('/missions/store');
   return <DemoSessionProvider>
-    <Tabs screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: color.bg } }}
+    <Tabs key={account.user?.id ?? 'guest'} screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: color.bg } }}
       screenLayout={({ route, children }) => {
         if (route.name === 'profile/index') return children;
-        if (!account.user) return <></>;
         return route.name === 'upload/index' ? <UploadLink params={route.params} /> : children;
       }}
       tabBar={props => nested ? null : <UserNavigation {...props} />}>
