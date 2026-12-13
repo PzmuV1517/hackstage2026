@@ -6,6 +6,9 @@ import { getChallenges, USE_MOCKS } from '../api';
 import { tick } from '../components/AnimatedTabs';
 import { useAccount } from '../player/account';
 import { localObjective, message, previewObjectives, socialObjective } from './model';
+
+// Display-only "Coming soon" cards shown with the real server too; the rest stay in sample mode.
+const LIVE_PREVIEWS = ['preview:follow-artist', 'preview:ferris-wheel', 'preview:rate-set'];
 import { useMissions } from './useMissions';
 
 function useFeed() {
@@ -75,7 +78,7 @@ function useFeed() {
   const items = useMemo(() => [ // TikTok challenges first, in the server's order: the first one is the featured mission
     ...(list?.items ?? []).map(socialObjective),
     ...(local.items ?? []).map(localObjective),
-    ...(USE_MOCKS ? previewObjectives : []),
+    ...previewObjectives.filter(item => USE_MOCKS || LIVE_PREVIEWS.includes(item.key)),
   ], [local.items, list]);
 
   return { items, list, local, error, signedOut, account, refresh, update, previewLink,
