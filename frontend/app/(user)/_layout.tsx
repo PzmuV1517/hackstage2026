@@ -1,6 +1,7 @@
 import { Redirect, Tabs, usePathname } from 'expo-router';
 import { UserNavigation } from '../../src/components/UserNavigation';
 import { DemoSessionProvider } from '../../src/map/navigation/DemoSession';
+import { UploadForm } from '../../src/missions/UploadForm';
 import { useAccount } from '../../src/player/account';
 import { color } from '../../src/theme';
 
@@ -10,14 +11,15 @@ function UploadLink({ params }: { params?: object }) {
   if (tiktok === 'connected' || tiktok === 'error') {
     return <Redirect href={{ pathname: '/missions/tiktok', params: { tiktok } }} />;
   }
-  return <Redirect href={{ pathname: '/missions/submit', params: missionId ? { missionId } : {} }} />;
+  if (missionId) return <Redirect href={{ pathname: '/missions/submit', params: { missionId } }} />;
+  return <UploadForm />;
 }
 
 export default function UserLayout() {
   const path = usePathname();
   const account = useAccount();
   if (!account) return null;
-  const publicPage = ['/','/map','/profile','/missions','/missions/detail','/missions/store','/missions/store/detail','/replay'].includes(path);
+  const publicPage = ['/','/map','/profile','/missions','/missions/detail','/missions/store','/missions/store/detail','/replay','/upload'].includes(path);
   if (!account.user && !publicPage) return <Redirect href="/profile" />;
   const nested = path.startsWith('/missions/') && !path.startsWith('/missions/store');
   return <DemoSessionProvider>

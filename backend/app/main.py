@@ -73,9 +73,9 @@ def need(row, what="not found"):
     return row
 
 
-VIDEO_SQL = """SELECT v.*, u.username, COALESCE((SELECT json_agg(json_build_object('songPlayId', s.song_play_id, 'songStartS', s.song_start_s,
+VIDEO_SQL = """SELECT v.*, u.username, d.category, COALESCE((SELECT json_agg(json_build_object('songPlayId', s.song_play_id, 'songStartS', s.song_start_s,
     'videoStartS', s.video_start_s, 'durationS', s.duration_s) ORDER BY s.song_start_s) FROM segments s WHERE s.video_id = v.id), '[]') AS segments
-    FROM videos v JOIN users u ON u.id = v.user_id"""
+    FROM videos v JOIN users u ON u.id = v.user_id LEFT JOIN video_details d ON d.video_id = v.id"""
 
 
 def video_out(r):
@@ -84,7 +84,7 @@ def video_out(r):
         "uploadedAt": r["uploaded_at"], "capturedAt": r["captured_at"], "durationS": r["duration_s"],
         "url": storage.url(r["preview_key"] or r["storage_key"]), "thumbnailUrl": storage.url(r["thumb_key"]),
         "location": r["x"] is not None and {"x": r["x"], "y": r["y"], "source": r["location_source"]} or None,
-        "segments": r["segments"], "missionId": r["mission_id"], "tags": r["tags"],
+        "segments": r["segments"], "missionId": r["mission_id"], "category": r["category"], "tags": r["tags"],
     }
 
 
@@ -219,7 +219,8 @@ def activity(start: datetime = Query(alias="from"), to: datetime = Query(), buck
 # --- videos ---
 
 @app.post("/api/videos", status_code=202)
-def upload_video(bg: BackgroundTasks, file: UploadFile, missionId: str | None = Form(None), user=Depends(auth.content_user)):
+def upload_video(bg: BackgroundTasks, file: UploadFile, missionId: str | None = Form(None),
+                 category: operations.VideoCategory | None = Form(None), user=Depends(auth.content_user)):
     programs.check_upload(missionId,user)
     if missionId and len(missionId) > 100:
         raise HTTPException(400, "missionId too long")
@@ -233,8 +234,16 @@ def upload_video(bg: BackgroundTasks, file: UploadFile, missionId: str | None = 
     if os.path.getsize(tmp.name) > sec.MAX_UPLOAD:
         os.unlink(tmp.name)
         raise HTTPException(413, "file too large")
-    v = one("""INSERT INTO videos (user_id, storage_key, mission_id, festival_name, festival_start)
-               VALUES (%s, '', %s, %s, %s) RETURNING id""", user["id"], missionId, FESTIVAL["name"], FESTIVAL["startsAt"])
+    try:
+        with pool.connection() as conn, conn.transaction():
+            v = conn.execute("""INSERT INTO videos (user_id, storage_key, mission_id, festival_name, festival_start)
+                             VALUES (%s, '', %s, %s, %s) RETURNING id""",
+                             (user["id"], missionId, FESTIVAL["name"], FESTIVAL["startsAt"])).fetchone()
+            if category:
+                conn.execute("INSERT INTO video_details(video_id, category) VALUES (%s, %s)", (v["id"], category))
+    except Exception:
+        os.unlink(tmp.name)
+        raise
     key = f"videos/{v['id']}{ext}"
     try:
         storage.put(tmp.name, key)
@@ -254,7 +263,7 @@ def get_video(id: str, user=Depends(auth.current_user)):
     result = video_out(row)
     if row["user_id"] != user["id"]:
         # Share the sanitized replay preview and festival coordinates, never raw metadata.
-        result.update(capturedAt=None, uploadedAt=None, missionId=None, tags=[])
+        result.update(capturedAt=None, uploadedAt=None, missionId=None, category=None, tags=[])
     return result
 
 
@@ -589,7 +598,7 @@ def public_replay():
 @app.get("/api/public/videos/{id}")
 def public_preview(id: str):
     row=need(one(visible_to(None)+VIDEO_SQL+" JOIN visible l ON v.id=l.id WHERE v.id=%s",*VISIBILITY,id))
-    return dict(video_out(row),capturedAt=None,uploadedAt=None,missionId=None,tags=[],userId="")
+    return dict(video_out(row),capturedAt=None,uploadedAt=None,missionId=None,category=None,tags=[],userId="")
 
 
 @app.get("/api/public/song-plays/{id}/multicam")

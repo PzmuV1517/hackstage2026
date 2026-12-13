@@ -66,6 +66,9 @@ DEMO = not security.PROD and bool(
     os.getenv("DEMO_NOW") or os.getenv("DEMO_FAKE_CHALLENGES", "").strip() or os.getenv("STORE_DEMO") == "1"
 )
 TZ = "Europe/Bucharest"
+VideoCategory = Literal[
+    "artist_performance", "crowd_energy", "festival_experience", "special_moments", "personal_pov", "other"
+]
 
 
 class Input(BaseModel):
@@ -181,10 +184,11 @@ LOCATED = (
     + """, sites AS (
   SELECT * FROM jsonb_to_recordset(%(sites)s) AS p(id text, name text, kind text, x float8, y float8)
 ), enriched AS (
-  SELECT w.*, nearest.id AS zone_id, nearest.name AS zone, s.id AS stage_id, s.name AS stage,
+  SELECT w.*, details.category, nearest.id AS zone_id, nearest.name AS zone, s.id AS stage_id, s.name AS stage,
          track.song_play_id AS song, concert.id AS performance, concert.artist,
          decision.reason AS moderation
   FROM windowed w
+  LEFT JOIN video_details details ON details.video_id=w.id
   LEFT JOIN LATERAL (SELECT song_play_id FROM segments WHERE video_id=w.id ORDER BY duration_s DESC LIMIT 1) track ON true
   LEFT JOIN LATERAL (SELECT * FROM sites WHERE w.authorized AND w.x IS NOT NULL AND w.y IS NOT NULL
        ORDER BY (x-w.x)^2+(y-w.y)^2 LIMIT 1) nearest ON true
@@ -229,6 +233,7 @@ def footage(v):
         width=v["width"],
         height=v["height"],
         tags=v["tags"] if ok else [],
+        category=v["category"],
         mission=v["mission_id"],
         thumb=storage.url(v["thumb_key"]) if ok else None,
         preview=storage.url(v["preview_key"]) if ok else None,
@@ -444,6 +449,7 @@ def page(rows, transform=lambda v: v):
 def library(
     args=Depends(scope),
     search: str = Query("", max_length=120),
+    category: VideoCategory | None = None,
     stage: str = "",
     zone: str = "",
     artist: str = "",
@@ -465,6 +471,7 @@ def library(
     }[sort]
     args.update(
         search=search.strip().lower(),
+        category=category,
         stage=stage,
         zone=zone,
         artist=artist,
@@ -481,7 +488,8 @@ def library(
         select(
             LOCATED
             + """ SELECT *,count(*) OVER() AS total FROM enriched
-      WHERE (%(video)s='' OR id=%(video)s) AND (%(artist)s='' OR artist=%(artist)s)
+      WHERE (%(category)s::text IS NULL OR category=%(category)s)
+        AND (%(video)s='' OR id=%(video)s) AND (%(artist)s='' OR artist=%(artist)s)
         AND (%(stage)s='' OR stage_id=%(stage)s) AND (%(zone)s='' OR zone_id=%(zone)s) AND (%(mission)s='' OR mission_id=%(mission)s)
         AND (%(contributor)s='' OR user_id=%(contributor)s)
         AND (%(performance)s='' OR performance=%(performance)s)

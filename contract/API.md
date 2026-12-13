@@ -50,7 +50,7 @@ Changes go through a PR that touches only `contract/` and is approved by 1 FE + 
 | GET | `/api/performances` | – | `{ items: Performance[] }` with setlists | `performances.json` |
 | GET | `/api/map` | `?at=<ISO>&windowS=300` | `MapSnapshot`: accepted videos recorded in `[at - windowS/2, at + windowS/2]` | `map.json` |
 | GET | `/api/activity` | `?from=<ISO>&to=<ISO>&bucketS=60` | `{ items: ActivityBucket[] }` (timeline histogram + dashboard chart) | `activity.json` |
-| POST | `/api/videos` | multipart: `file` (original video), optional `missionId`; session required | `Video` with `status: "processing"` (202) | `video-processing.json` |
+| POST | `/api/videos` | Multipart `file` (original video), optional `missionId` and optional `category`. Requires a session and current content agreement. | `Video` with `status: "processing"` (202) | `video-processing.json` |
 | GET | `/api/videos/{id}` | – | `Video`. Poll every 3 s while `processing` | `video-accepted.json`, `video-rejected.json` |
 | GET | `/api/replay` | – | `{ items: ReplayMoment[] }`: licensed previews grouped by song or by stage within 10 minutes, newest first. Moment times use minute precision. Only the owner sees the recording timestamp. | `replay.json` |
 | GET | `/api/song-plays/{id}/multicam` | – | `Multicam` | `multicam.json` |
@@ -83,6 +83,10 @@ Omit `edit` for the automatic portrait cut. For a custom MP4, send `edit.shots` 
 An edit accepts 1–24 shots of at least 0.25 seconds each, up to 120 seconds total. Invalid edits return 422. Poll the existing clip endpoint for the result.
 
 ## Video lifecycle
+
+A contributor can send one optional `category` with the original file. The accepted values are `artist_performance`, `crowd_energy`, `festival_experience`, `special_moments`, `personal_pov` and `other`. The library's `category` filter accepts the same values. Unknown values return 422. Omit the field for an uncategorized video or the filter for all recordings.
+
+The owner's video response and organizer footage include the selection. Older recordings may omit the field or return null. Shared Replay responses hide it. Category is independent of classifier tags and mission association.
 
 ```
 POST /api/videos ──► processing ──► accepted
@@ -172,7 +176,7 @@ Reporting GETs use `range=all|day|week|festival|custom`. All activity is the def
 | --- | --- | --- |
 | `/catalog` | None | `Catalog` with editions and configured capabilities |
 | `/snapshot` | Reporting period | `Snapshot` with indicators, activity, recent uploads, map cells, locations, schedule, mission and inventory aggregates |
-| `/library` | `search`, `artist`, `stage`, `zone`, `performance`, `mission`, `video`, `contributor`, `status`, `hd`, `sort=newest\|oldest\|duration\|capture`, `offset` | `Page<Footage>` |
+| `/library` | `search`, `artist`, `stage`, `zone`, `performance`, `mission`, `video`, `contributor`, `category`, `status`, `hd`, `sort=newest\|oldest\|duration\|capture`, `offset` | `Page<Footage>` |
 | `/download/{vid}` | Reporting period | Admin only, approved licensed preview URL valid for 60 seconds |
 | `/submissions` | `mission`, `offset` | `Page<Review>` |
 | `/receipts` | `status=active\|used\|expired`, `offset` | `Page<Receipt>` without voucher secrets |

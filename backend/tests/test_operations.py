@@ -75,6 +75,40 @@ class Operations(unittest.TestCase):
     def report(self, extra=""):
         return self.req("GET", "operations/snapshot?event=current" + extra, self.admin)
 
+    def test_video_category_is_optional_and_filters_the_library(self):
+        original = b"original video bytes"
+
+        def finish(_id, path):
+            with open(path, "rb") as source:
+                self.assertEqual(source.read(), original)
+            os.unlink(path)
+
+        def upload(fields, expected):
+            with patch("app.main.process_video", side_effect=finish):
+                result = self.client.post("/api/videos", headers=self.attendee, data=fields,
+                                          files={"file": ("angle.mov", original, "video/quicktime")})
+            self.assertEqual(result.status_code, expected)
+            return result.json()
+
+        library = "operations/library?event=current"
+        upload({"category": "unknown"}, 422)
+        self.req("GET", library + "&category=unknown", self.admin, status=422)
+        plain = upload({}, 202)
+        self.assertIsNone(plain["category"])
+        clip = upload({"category": "crowd_energy", "missionId": "crowd"}, 202)
+        self.assertEqual(clip["missionId"], "crowd")
+        self.assertEqual(clip["category"], "crowd_energy")
+        # The processing trigger also writes video_details when the status changes.
+        one("UPDATE videos SET status='rejected',reject_reason='missing_metadata' WHERE id=%s RETURNING id", clip["id"])
+        self.assertEqual(self.req("GET", "videos/" + clip["id"], self.attendee)["category"], "crowd_energy")
+        match = self.req("GET", library + "&video=" + clip["id"] + "&category=crowd_energy", self.admin)
+        self.assertEqual(match["count"], 1)
+        self.assertEqual(match["rows"][0]["category"], "crowd_energy")
+        for vid, category in ((clip["id"], "other"), (plain["id"], "crowd_energy")):
+            result = self.req("GET", library + "&video=" + vid + "&category=" + category, self.admin)
+            self.assertEqual(result["count"], 0)
+        self.assertEqual(self.req("GET", library + "&video=" + plain["id"], self.admin)["count"], 1)
+
     def test_local_dashboard_uses_existing_session_for_reports_only(self):
         web = accounts.WEB
         catalog = "operations/catalog"

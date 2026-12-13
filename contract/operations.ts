@@ -1,4 +1,4 @@
-import type { Festival, Performance, VideoStatus } from './types';
+import type { Festival, Performance, VideoCategory, VideoStatus } from './types';
 
 export type Edition = Pick<Festival, 'name' | 'startsAt' | 'endsAt'> & {
   id: string;
@@ -34,6 +34,7 @@ export type Footage = {
   width: number | null;
   height: number | null;
   tags: string[];
+  category?: VideoCategory | null;
   mission: string | null;
   preview: string | null;
   thumb: string | null;
