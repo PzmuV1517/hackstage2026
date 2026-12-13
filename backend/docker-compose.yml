@@ -4,25 +4,29 @@ services:
   db:
     image: postgis/postgis:16-3.4
     platform: linux/amd64  # no arm64 build; runs under emulation on Apple Silicon
-    environment: { POSTGRES_USER: hack, POSTGRES_PASSWORD: hack, POSTGRES_DB: hack }
-    ports: ["5432:5432"]
+    environment: { POSTGRES_USER: hack, POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-}", POSTGRES_DB: hack }
+    ports: ["127.0.0.1:5432:5432"]
     volumes:
       - db:/var/lib/postgresql/data
     healthcheck: { test: pg_isready -U hack, interval: 2s, retries: 30 }
 
   seaweedfs:
     image: chrislusf/seaweedfs
-    command: server -dir=/data -s3 -ip.bind=0.0.0.0
-    ports: ["8333:8333"]
+    command: server -dir=/data -s3 -s3.config=/run/s3.json -ip.bind=0.0.0.0
+    configs:
+      - source: private_s3
+        target: /run/s3.json
+    ports: ["127.0.0.1:8333:8333"]
     volumes: [weed:/data]
 
   api:
     build: .
-    command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
-    ports: ["8000:8000"]
+    command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload --no-access-log"
+    ports: ["127.0.0.1:8000:8000"]
     env_file: [{ path: .env, required: false }]
     environment:
-      DATABASE_URL: ${DATABASE_URL:-postgresql://hack:hack@db:5432/hack}
+      CROWDLY_ENV: ${CROWDLY_ENV:-development}
+      DATABASE_URL: ${DATABASE_URL:-postgresql://hack:${POSTGRES_PASSWORD:-}@db:5432/hack}
       S3_ENDPOINT: ${S3_ENDPOINT:-http://seaweedfs:8333}
       S3_PUBLIC_ENDPOINT: ${S3_PUBLIC_ENDPOINT:-http://localhost:8333}
       PUBLIC_API_URL: ${PUBLIC_API_URL:-http://localhost:8000}
@@ -38,7 +42,7 @@ services:
   vision:
     build: .
     command: python3 /vision/api.py
-    ports: ["8001:8001"]
+    ports: ["127.0.0.1:8001:8001"]
     environment:
       VLLM_URL: ${VLLM_URL:-http://localhost:8000/v1}
       VLLM_MODEL: ${VLLM_MODEL:-qwen3-vl-4b}
@@ -49,7 +53,7 @@ services:
     image: node:22-slim
     working_dir: /repo/frontend
     command: sh -c "npm ci --no-audit --no-fund --loglevel=error && npx expo start --web --port 8081"
-    ports: ["8081:8081"]
+    ports: ["127.0.0.1:8081:8081"]
     environment:
       CI: "1"  # no interactive prompts
       EXPO_PUBLIC_USE_MOCKS: "false"
@@ -72,5 +76,10 @@ services:
     environment: { TUNNEL_TOKEN: "${TUNNEL_TOKEN:-}" }
     profiles: [tunnel]
     depends_on: [api, seaweedfs]
+
+configs:
+  private_s3:
+    content: |
+      {"identities":[{"name":"crowdly","credentials":[{"accessKey":"${S3_KEY:?set S3_KEY}","secretKey":"${S3_SECRET:?set S3_SECRET}"}],"actions":["Admin","Read","Write","List","Tagging"]}]}
 
 volumes: { db: {}, weed: {}, web_modules: {} }

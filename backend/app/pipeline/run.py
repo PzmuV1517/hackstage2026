@@ -5,7 +5,6 @@ import tempfile
 from pathlib import Path
 
 from app import storage
-from app.auth import CONTENT_VERSION
 from app.db import one, q
 from app.festival import SONG_PLAYS, inside, to_map_xy
 from app.pipeline.apriltag import locate_by_apriltag
@@ -22,7 +21,7 @@ def make_preview(src, out):
     return subprocess.run([
         "ffmpeg", "-y", "-loglevel", "error", "-i", src,
         "-vf", "scale='if(gt(iw,ih),-2,720)':'if(gt(iw,ih),720,-2)',fps=30",
-        "-c:v", "libx264", "-preset", "veryfast", "-crf", "26", "-maxrate", "2500k", "-bufsize", "5000k", "-pix_fmt", "yuv420p",
+        "-map_metadata", "-1", "-c:v", "libx264", "-preset", "veryfast", "-crf", "26", "-maxrate", "2500k", "-bufsize", "5000k", "-pix_fmt", "yuv420p",
         "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart", out,
     ]).returncode == 0
 
@@ -36,7 +35,7 @@ def process_video(video_id, path):
     path = Path(path)
     try:
         thumb = path.with_suffix(".jpg")
-        if subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-ss", "1", "-i", path, "-frames:v", "1", "-vf", "scale=480:-2", thumb]).returncode == 0:
+        if subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-ss", "1", "-i", path, "-map_metadata", "-1", "-frames:v", "1", "-vf", "scale=480:-2", thumb]).returncode == 0:
             storage.put(thumb, f"thumbs/{video_id}.jpg")
             q("UPDATE videos SET thumb_key = %s WHERE id = %s", f"thumbs/{video_id}.jpg", video_id)
 
@@ -83,9 +82,8 @@ def process_video(video_id, path):
 def clip_sources(song_play_id):
     return q("""SELECT v.id, v.storage_key, u.username, v.x, v.y, v.captured_at, v.duration_s AS source_duration,
                        s.song_start_s, s.video_start_s, s.duration_s
-                FROM segments s JOIN videos v ON v.id = s.video_id JOIN users u ON v.user_id = u.id
-                JOIN content_agreements a ON a.user_id = u.id AND a.version = %s AND a.accepted
-                WHERE s.song_play_id = %s AND v.status = 'accepted' ORDER BY s.song_start_s""", CONTENT_VERSION, song_play_id)
+                FROM segments s JOIN licensed_videos v ON v.id = s.video_id JOIN users u ON v.user_id = u.id
+                WHERE s.song_play_id = %s AND v.status = 'accepted' ORDER BY s.song_start_s""", song_play_id)
 
 
 def process_clip(clip_id, song_play_id, edit=None):
@@ -121,7 +119,7 @@ def process_clip(clip_id, song_play_id, edit=None):
             thumb_key = None
             try:
                 subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-ss", str(min(duration / 2, 1)),
-                                "-i", out, "-frames:v", "1", "-vf", "scale=480:-2", thumb], check=True)
+                                "-i", out, "-map_metadata", "-1", "-frames:v", "1", "-vf", "scale=480:-2", thumb], check=True)
                 storage.put(thumb, f"clips/{clip_id}.jpg")
                 thumb_key = f"clips/{clip_id}.jpg"
             except Exception:

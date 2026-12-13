@@ -1,44 +1,68 @@
 """All routes from contract/API.md. Owner: BE1."""
+import hmac
 import os
+import re
 import shutil
 import tempfile
+import time
 from datetime import datetime, timedelta
 from typing import Literal
 
 from fastapi import BackgroundTasks, Depends, FastAPI, Form, HTTPException, Query, Request, Response, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, RedirectResponse
-from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from app import auth, replay, rewards, storage, tiktok
+from app import account, auth, replay, rewards, security as sec, storage, tiktok
 from app.db import one, pool, q
-from app.festival import FESTIVAL, PERFORMANCES, SONG_PLAYS, SONGS_DIR, song_play
+from app.festival import FESTIVAL, PERFORMANCES, SONG_PLAYS, song_play
 from app.pipeline.filter import get_prompt, set_prompt
 from app.pipeline.missions import missions_for_user
 from app.pipeline.clips import resolve_shots
 from app.pipeline.run import clip_sources, process_clip, process_video
 
-app = FastAPI(title="hackstage2026 API")
-origins = [s.strip() for s in os.getenv("CORS_ORIGINS", "").split(",") if s.strip() not in ("", "*")]
-app.add_middleware(CORSMiddleware, allow_origins=origins or ["http://localhost:8081", "http://127.0.0.1:8081"],
-                   allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
+app = FastAPI(title="Crowdly API", version="1.0", docs_url=None if sec.PROD else "/docs",
+              redoc_url=None, openapi_url=None if sec.PROD else "/openapi.json")
+app.add_middleware(sec.RequestPolicy, authorize_upload=auth.authorize_upload)
+app.add_middleware(CORSMiddleware, allow_origins=list(sec.ORIGINS), allow_credentials=True,
+                   allow_methods=["GET", "HEAD", "POST", "DELETE", "PATCH", "PUT"],
+                   allow_headers=["Authorization", "Content-Type", "X-Crowdly-Client", "Range"],
+                   expose_headers=["Date", "X-Request-ID", "Content-Range"])
 app.include_router(auth.router)
+app.include_router(account.router)
 app.include_router(rewards.router)
-app.mount("/media/songs", StaticFiles(directory=SONGS_DIR), name="songs")
-MAX_UPLOAD = 1024**3  # 1 GiB
 
 
 @app.exception_handler(StarletteHTTPException)
 def http_error(_: Request, e: StarletteHTTPException):
-    return JSONResponse({"error": str(e.detail)}, e.status_code)
+    codes = {401: "SESSION_EXPIRED", 403: "FORBIDDEN", 404: "NOT_FOUND", 429: "RATE_LIMITED"}
+    body = e.detail if isinstance(e.detail, dict) else {"error": str(e.detail), "code": codes.get(e.status_code, "INVALID_INPUT")}
+    return JSONResponse(body, e.status_code)
 
 
 @app.exception_handler(RequestValidationError)
 def validation_error(_: Request, e: RequestValidationError):
-    return JSONResponse({"error": "; ".join(f"{'.'.join(map(str, x['loc']))}: {x['msg']}" for x in e.errors())}, 422)
+    fields = {name for issue in e.errors() for name in issue["loc"]}
+    code, error = "INVALID_INPUT", "Check the submitted fields."
+    if fields & {"agreement", "accepted"}:
+        code, error = "AGREEMENT_REQUIRED", "Accept the Content Usage Agreement to continue."
+    elif "password" in fields and "identifier" not in fields:
+        error = "Use 15–256 characters for your password."
+    elif "email" in fields:
+        error = "Enter a valid email address."
+    elif "username" in fields:
+        error = "Choose a valid username."
+    elif "token" in fields:
+        code, error = "TOKEN_INVALID", "Invalid link."
+    return JSONResponse({"code": code, "error": error}, 422)
+
+
+@app.exception_handler(Exception)
+def unavailable(_: Request, __: Exception):
+    return JSONResponse({"code": "UNAVAILABLE", "error": "Crowdly is temporarily unavailable."}, 500,
+                        headers={"Cache-Control": "no-store"})
 
 
 def need(row, what="not found"):
@@ -69,8 +93,8 @@ def user_out(r):
 # --- users ---
 
 @app.get("/api/users/{id}")
-def get_user(id: str):
-    return user_out(need(one("SELECT id, username, created_at FROM users WHERE id = %s", id)))
+def get_user(id: str, user=Depends(auth.current_user)):
+    return user_out(need(one("SELECT id, username, created_at FROM users WHERE id = %s AND account_status='active'", id)))
 
 
 def contribution(row, song_ids):
@@ -138,25 +162,42 @@ def festival():
 
 
 @app.get("/api/performances")
-def performances():
-    return {"items": PERFORMANCES}
+def performances(user=Depends(auth.current_user)):
+    return {"items": [{**p, "setlist": [signed_song(song) for song in p["setlist"]]} for p in PERFORMANCES]}
+
+
+def signed_song(song):
+    expires = int(time.time()) + sec.MEDIA_TTL
+    path = f"/media/songs/{song['id']}.mp3"
+    signature = sec.mac(f"audio:{path}:{expires}")
+    return {**song, "audioUrl": f"{sec.PUBLIC_API}{path}?expires={expires}&signature={signature}"}
+
+
+@app.get("/media/songs/{id}.mp3")
+def audio_file(id: str, expires: int = 0, signature: str = ""):
+    expected = sec.mac(f"audio:/media/songs/{id}.mp3:{expires}")
+    if expires <= time.time() or not hmac.compare_digest(expected.encode(), signature.encode()):
+        sec.fail(403, "FORBIDDEN", "Refresh replay for a new audio link.")
+    path = need(SONG_PLAYS.get(id))["audioPath"]
+    need(path.is_file())
+    return FileResponse(path, media_type="audio/mpeg")
 
 
 @app.get("/api/map")
-def map_snapshot(at: datetime, windowS: float = 300):
+def map_snapshot(at: datetime, windowS: float = Query(300, gt=0, le=86400), user=Depends(auth.current_user)):
     half = timedelta(seconds=windowS / 2)
     rows = q("""SELECT v.id, v.x, v.y, v.thumb_key, (SELECT s.song_play_id FROM segments s WHERE s.video_id = v.id ORDER BY s.song_start_s LIMIT 1) AS sp
-                FROM videos v WHERE v.status = 'accepted' AND v.x IS NOT NULL AND v.captured_at BETWEEN %s AND %s""", at - half, at + half)
+                FROM licensed_videos v WHERE v.x IS NOT NULL AND v.captured_at BETWEEN %s AND %s""", at - half, at + half)
     return {"at": at, "windowS": windowS,
             "videos": [{"videoId": r["id"], "x": r["x"], "y": r["y"], "thumbnailUrl": storage.url(r["thumb_key"]), "songPlayId": r["sp"]} for r in rows]}
 
 
 @app.get("/api/activity")
-def activity(start: datetime = Query(alias="from"), to: datetime = Query(), bucketS: int = 60):
+def activity(start: datetime = Query(alias="from"), to: datetime = Query(), bucketS: int = 60, user=Depends(auth.current_user)):
     if bucketS < 1 or (to - start).total_seconds() / bucketS > 5000:
         raise HTTPException(400, "bucketS too small for this range")
     rows = q("""SELECT b AS at, count(v.id)::int AS count FROM generate_series(%s::timestamptz, %s::timestamptz, make_interval(secs => %s)) b
-                LEFT JOIN videos v ON v.status = 'accepted' AND v.captured_at >= b AND v.captured_at < b + make_interval(secs => %s)
+                LEFT JOIN licensed_videos v ON v.captured_at >= b AND v.captured_at < b + make_interval(secs => %s)
                 GROUP BY b ORDER BY b""", start, to, bucketS, bucketS)
     return {"items": rows}
 
@@ -170,9 +211,11 @@ def upload_video(bg: BackgroundTasks, file: UploadFile, missionId: str | None = 
     if not (file.content_type or "").startswith("video/"):
         raise HTTPException(415, "file must be a video")
     ext = os.path.splitext(file.filename or "")[1].lower() or ".mp4"
+    if not re.fullmatch(r"\.[a-z0-9]{1,8}", ext):
+        raise HTTPException(415, "Unsupported extension")
     with tempfile.NamedTemporaryFile(suffix=ext, delete=False) as tmp:
         shutil.copyfileobj(file.file, tmp)  # original bytes, untouched: metadata must survive
-    if os.path.getsize(tmp.name) > MAX_UPLOAD:
+    if os.path.getsize(tmp.name) > sec.MAX_UPLOAD:
         os.unlink(tmp.name)
         raise HTTPException(413, "file too large")
     v = one("""INSERT INTO videos (user_id, storage_key, mission_id, festival_name, festival_start)
@@ -190,14 +233,19 @@ def upload_video(bg: BackgroundTasks, file: UploadFile, missionId: str | None = 
 
 
 @app.get("/api/videos/{id}")
-def get_video(id: str):
-    return video_out(need(one(VIDEO_SQL + " WHERE v.id = %s", id)))
+def get_video(id: str, user=Depends(auth.current_user)):
+    row = need(one(VIDEO_SQL + """ WHERE v.id=%s AND (v.user_id=%s OR
+                   EXISTS (SELECT 1 FROM licensed_videos l WHERE l.id=v.id))""", id, user["id"]))
+    result = video_out(row)
+    if row["user_id"] != user["id"]:
+        # Share the sanitized replay preview and festival coordinates, never raw metadata.
+        result.update(capturedAt=None, uploadedAt=None, missionId=None, tags=[])
+    return result
 
 
 @app.get("/api/videos")
-def list_videos(status: str | None = None, songPlayId: str | None = None, limit: int = 50):
-    # TODO(auth): organizer only
-    rows = q(VIDEO_SQL + """ WHERE (%s::text IS NULL OR v.status = %s)
+def list_videos(status: str | None = None, songPlayId: str | None = None, limit: int = Query(50, ge=1), user=Depends(auth.moderator)):
+    rows = q(VIDEO_SQL + """ WHERE u.account_status='active' AND (%s::text IS NULL OR v.status = %s)
              AND (%s::text IS NULL OR EXISTS (SELECT 1 FROM segments s WHERE s.video_id = v.id AND s.song_play_id = %s))
              ORDER BY v.uploaded_at DESC LIMIT %s""", status, status, songPlayId, songPlayId, min(limit, 500))
     return {"items": [video_out(r) for r in rows]}
@@ -208,31 +256,34 @@ class Moderation(BaseModel):
 
 
 @app.patch("/api/videos/{id}")
-def moderate_video(id: str, body: Moderation):
-    # TODO(auth): organizer only
+def moderate_video(id: str, body: Moderation, user=Depends(auth.moderator)):
     reason = None if body.status == "accepted" else "moderated"
-    need(one("UPDATE videos SET status = %s, reject_reason = %s WHERE id = %s RETURNING id", body.status, reason, id))
-    return get_video(id)
+    need(one("""UPDATE videos v SET status = %s, reject_reason = %s FROM users u
+                WHERE v.id = %s AND v.user_id=u.id AND u.account_status='active' RETURNING v.id""", body.status, reason, id))
+    return video_out(need(one(VIDEO_SQL + " WHERE v.id=%s", id)))
 
 
 # --- multicam, missions, clips ---
 
 @app.get("/api/replay")
-def replay_moments():
+def replay_moments(user=Depends(auth.current_user)):
     """Moments built from the accepted uploads (see app/replay.py), newest first."""
-    rows = q("""SELECT v.id, u.username, v.x, v.y, v.captured_at, v.duration_s, v.thumb_key, COALESCE(v.preview_key, v.storage_key) AS media,
+    rows = q("""SELECT v.id, v.user_id, u.username, v.x, v.y, v.captured_at, v.duration_s, v.thumb_key, v.preview_key AS media,
                        (SELECT s.song_play_id FROM segments s WHERE s.video_id = v.id ORDER BY s.duration_s DESC LIMIT 1) AS song
-                FROM videos v JOIN users u ON u.id = v.user_id WHERE v.status = 'accepted'""")
+                FROM licensed_videos v JOIN users u ON u.id = v.user_id""")
     videos = [{"id": r["id"], "capturedAt": r["captured_at"], "x": r["x"], "y": r["y"], "songPlayId": r["song"], "row": r} for r in rows]
     items = []
     for members in replay.group(videos):
         title, stage, start, end = replay.describe(members)
         tz = datetime.fromisoformat(FESTIVAL["startsAt"]).tzinfo  # festival wall-clock time, not UTC
-        start, end = start and start.astimezone(tz), end and end.astimezone(tz)
+        # Only the uploader receives precise capture timestamps.
+        start = start and start.astimezone(tz).replace(second=0, microsecond=0)
+        end = end and end.astimezone(tz).replace(second=0, microsecond=0)
         song = members[0]["songPlayId"] if members[0]["songPlayId"] in SONG_PLAYS else None
         items.append({"id": ("song:" + song) if song else "moment:" + members[0]["id"], "title": title, "stage": stage,
                       "startsAt": start, "endsAt": end, "songPlayId": song,
-                      "videos": [{"videoId": v["id"], "username": v["row"]["username"], "capturedAt": v["capturedAt"] and v["capturedAt"].astimezone(tz),
+                      "videos": [{"videoId": v["id"], "username": v["row"]["username"],
+                                  "capturedAt": v["capturedAt"].astimezone(tz) if v["capturedAt"] and v["row"]["user_id"] == user["id"] else None,
                                   "durationS": v["row"]["duration_s"], "url": storage.url(v["row"]["media"]),
                                   "thumbnailUrl": storage.url(v["row"]["thumb_key"])}
                                  for v in sorted(members, key=lambda v: v["capturedAt"].timestamp() if v["capturedAt"] else 0)]})
@@ -241,23 +292,23 @@ def replay_moments():
 
 
 @app.get("/api/song-plays/{id}/multicam")
-def multicam(id: str):
+def multicam(id: str, user=Depends(auth.current_user)):
     sp = need(song_play(id))
-    rows = q("""SELECT v.id, u.username, COALESCE(v.preview_key, v.storage_key) AS storage_key, v.x, v.y, s.song_start_s, s.video_start_s, s.duration_s
-                FROM segments s JOIN videos v ON v.id = s.video_id JOIN users u ON u.id = v.user_id
+    rows = q("""SELECT v.id, u.username, v.preview_key AS storage_key, v.x, v.y, s.song_start_s, s.video_start_s, s.duration_s
+                FROM segments s JOIN licensed_videos v ON v.id = s.video_id JOIN users u ON u.id = v.user_id
                 WHERE s.song_play_id = %s AND v.status = 'accepted' ORDER BY s.song_start_s""", id)
-    return {"songPlay": sp, "cameras": [
+    return {"songPlay": signed_song(sp), "cameras": [
         {"videoId": r["id"], "username": r["username"], "url": storage.url(r["storage_key"]), "x": r["x"], "y": r["y"],
          "songStartS": r["song_start_s"], "videoStartS": r["video_start_s"], "durationS": r["duration_s"]} for r in rows]}
 
 
 @app.get("/api/missions")
-def missions(userId: str = ""):
-    rows = q(VIDEO_SQL + " WHERE v.status = 'accepted'")
+def missions(user=Depends(auth.current_user)):
+    rows = q(VIDEO_SQL + " JOIN licensed_videos l ON l.id=v.id")
     videos = [{"id": r["id"], "userId": r["user_id"], "status": r["status"], "durationS": r["duration_s"], "segments": r["segments"],
                "capturedAt": r["captured_at"] and r["captured_at"].isoformat(),
                "location": r["x"] is not None and {"x": r["x"], "y": r["y"]} or None} for r in rows]
-    return {"items": missions_for_user(userId, FESTIVAL, PERFORMANCES, videos)}
+    return {"items": missions_for_user(user["id"], FESTIVAL, PERFORMANCES, videos)}
 
 
 class Shot(BaseModel):
@@ -282,7 +333,8 @@ def clip_out(r):
 
 
 @app.post("/api/clips", status_code=202)
-def create_clip(bg: BackgroundTasks, body: NewClip, user=Depends(auth.content_user)):
+def create_clip(request: Request, bg: BackgroundTasks, body: NewClip, user=Depends(auth.content_user)):
+    sec.throttle(request, "clip", 80, account=user["id"], account_limit=15)
     song = need(song_play(body.songPlayId), "unknown songPlayId")
     if body.edit:
         try:
@@ -303,8 +355,7 @@ def get_clip(id: str, user=Depends(auth.current_user)):
 # --- organizer ---
 
 @app.get("/api/dashboard")
-def dashboard():
-    # TODO(auth): organizer only
+def dashboard(user=Depends(auth.moderator)):
     counts = one("""SELECT count(*)::int AS total, count(*) FILTER (WHERE status = 'processing')::int AS processing,
                     count(*) FILTER (WHERE status = 'accepted')::int AS accepted, count(*) FILTER (WHERE status = 'rejected')::int AS rejected,
                     count(*) FILTER (WHERE status = 'accepted' AND location_source = 'metadata')::int AS metadata,
@@ -332,25 +383,23 @@ class VisionSettings(BaseModel):
 def vision_settings(fn, *args):
     try:
         return {"prompt": fn(*args)}
-    except Exception as e:
-        raise HTTPException(503, f"vision classifier unavailable (is vision/api.py running and VISION_URL set?): {e}")
+    except Exception:
+        raise HTTPException(503, "Vision classifier unavailable.") from None
 
 
 @app.get("/api/vision-settings")
-def get_vision_settings():
-    # TODO(auth): organizer only
+def get_vision_settings(user=Depends(auth.admin)):
     return vision_settings(get_prompt)
 
 
 @app.put("/api/vision-settings")
-def put_vision_settings(body: VisionSettings):
-    # TODO(auth): organizer only
+def put_vision_settings(body: VisionSettings, user=Depends(auth.admin)):
     return vision_settings(set_prompt, body.prompt)
 
 
 # --- TikTok challenges (users post natively on TikTok; we read the post back through Zernio) ---
 
-APP_URL = os.environ.get("APP_URL", "http://localhost:8081").rstrip("/")
+APP_URL = sec.FRONTEND
 
 
 @app.on_event("startup")
@@ -414,7 +463,7 @@ def scan_challenge(id: str, body: Scan, user=Depends(auth.current_user)):
 
 
 @app.post("/api/challenges/{id}/claim", status_code=202)
-def claim_challenge(id: str, bg: BackgroundTasks, file: UploadFile | None = None, user=Depends(auth.current_user)):
+def claim_challenge(id: str, bg: BackgroundTasks, file: UploadFile | None = None, user=Depends(auth.content_user)):
     c, claim = own_claim(user, id)
     if c["kind"] == "qr":
         raise HTTPException(409, "Scan the QR code to complete this mission.")
@@ -458,7 +507,7 @@ def tiktok_connect(user=Depends(auth.current_user)):
 @app.get("/api/tiktok/callback")
 def tiktok_callback(profileId: str = "", accountId: str = "", username: str = "", error: str = ""):
     # ponytail: trusts Zernio's redirect params (profileId is ours, per user); verify the account with Zernio if abused
-    if error or not accountId or not one("""UPDATE users SET tiktok_account_id = %s, tiktok_username = %s
+    if not tiktok.KEY or error or not accountId or not one("""UPDATE users SET tiktok_account_id = %s, tiktok_username = %s
                                             WHERE zernio_profile_id = %s RETURNING id""", accountId, username, profileId):
         return RedirectResponse(APP_URL + "/upload?tiktok=error")
     return RedirectResponse(APP_URL + "/upload?tiktok=connected")

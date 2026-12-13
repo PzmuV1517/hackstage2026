@@ -4,12 +4,14 @@ import time
 
 import boto3
 
+from app.security import MEDIA_TTL
+
 BUCKET = os.environ.get("S3_BUCKET", "media")
 
 
 def client(endpoint):
     return boto3.client("s3", endpoint_url=endpoint, region_name="auto",
-                        aws_access_key_id=os.environ.get("S3_KEY", "any"), aws_secret_access_key=os.environ.get("S3_SECRET", "any"))
+                        aws_access_key_id=os.environ["S3_KEY"], aws_secret_access_key=os.environ["S3_SECRET"])
 
 
 s3 = client(os.environ["S3_ENDPOINT"])
@@ -39,4 +41,4 @@ def delete(key):
 
 
 def url(key):
-    return key and public.generate_presigned_url("get_object", Params={"Bucket": BUCKET, "Key": key}, ExpiresIn=24 * 3600)
+    return key and public.generate_presigned_url("get_object", Params={"Bucket": BUCKET, "Key": key}, ExpiresIn=MEDIA_TTL)

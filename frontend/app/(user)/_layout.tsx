@@ -1,6 +1,7 @@
 import { Redirect, Tabs, usePathname } from 'expo-router';
 import { UserNavigation } from '../../src/components/UserNavigation';
 import { DemoSessionProvider } from '../../src/map/navigation/DemoSession';
+import { useAccount } from '../../src/player/account';
 import { color } from '../../src/theme';
 
 // Existing profile links and Zernio return URLs still target /upload.
@@ -14,10 +15,17 @@ function UploadLink({ params }: { params?: object }) {
 
 export default function UserLayout() {
   const path = usePathname();
+  const account = useAccount();
+  if (!account) return null;
+  if (!account.user && path !== '/profile') return <Redirect href="/profile" />;
   const nested = path.startsWith('/missions/') && !path.startsWith('/missions/store');
   return <DemoSessionProvider>
     <Tabs screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: color.bg } }}
-      screenLayout={({ route, children }) => route.name === 'upload/index' ? <UploadLink params={route.params} /> : children}
+      screenLayout={({ route, children }) => {
+        if (route.name === 'profile/index') return children;
+        if (!account.user) return <></>;
+        return route.name === 'upload/index' ? <UploadLink params={route.params} /> : children;
+      }}
       tabBar={props => nested ? null : <UserNavigation {...props} />}>
       <Tabs.Screen name="map/index" />
       <Tabs.Screen name="missions" options={{ popToTopOnBlur: true }} />

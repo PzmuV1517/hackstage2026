@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import { Platform, StyleSheet, View, type KeyDownEvent } from 'react-native';
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withSpring } from 'react-native-reanimated';
 import { Check, ShieldCheck } from 'lucide-react-native';
-import { CONTENT_VERSION } from '../../../contract/types';
+import { currentAgreement } from '../api';
+import { useResource } from '../hooks/useResource';
 import { Press, spring } from '../components/AnimatedTabs';
 import { Button, Label } from '../components/UI';
 import { color, fonts, radius, space, ui } from '../theme';
@@ -11,25 +12,20 @@ import { media, Pill, Rise } from './Media';
 import { Sheet } from './Sheet';
 
 const documents = {
-  'Terms of Service': [
-    'Content Usage Agreement · Version 1.0',
-    'You retain ownership of your original recordings. Only upload footage you have the rights to share and license, including permissions for music, performances and people shown.',
-    'You grant Crowdly a limited, non-exclusive license to host, store, process and convert your uploaded recordings, create thumbnails, synchronize audio and video, and edit and combine footage for festival replays, multicam playback and collaborative clips.',
-    'This permission applies to existing and future uploads from the time you accept. Crowdly may display them and the resulting clips to authorized viewers. Export or share only where the underlying rights allow it. Respect contributor credits and keep private links within the intended audience.',
-    'This license excludes ads, unrelated promotion, third-party commercial licensing, AI training and unrelated processing of personal data. Those uses require separate permission or another applicable basis.',
-    'The proposed license lasts while you keep the recording on Crowdly. Delete an upload in Your moments to stop its use in future edits. Existing collaborative exports and copies already shared are not automatically removed. Request a content review in Settings for help with those copies.',
-  ],
+  'Terms of Service': [],
   'Privacy Policy': [
     'We use your email, username, name, birthday and password verifier for your account. Your username accompanies your footage and may appear in clip credits. We record the agreement version and time of acceptance. Sessions last up to 30 days.',
     'Recordings may contain faces, voices, capture times and precise location. We use footage and metadata to verify festival coverage, locate angles on the map and sync replays. People who can access replay or media links can see the associated footage. Shared copies may persist.',
     'Accepting the content license does not give blanket permission to process personal data. Personal data needs a separate applicable legal basis for each purpose.',
-    'Manage recordings and clips in Your moments. Use Profile settings to request access, correction, erasure, restriction or review of a content issue. Requests are recorded for manual review. Demo accounts and their agreement records stay on this device.',
+    'Manage recordings and clips in Your moments. Use Profile settings to request access, correction, erasure, restriction or review of a content issue. Requests are recorded for manual review.',
   ],
 };
 type DocumentName = keyof typeof documents;
 
-export function LegalLinks() {
+export function LegalLinks({ terms }: { terms?: string }) {
   const [open, setOpen] = useState<DocumentName>();
+  const lines = open === 'Terms of Service' ? terms?.split('\n\n') :
+    open ? documents[open] : undefined;
   return <View>
     <View style={[ui.row, { flexWrap: 'wrap', gap: space.md }]}>
       {(Object.keys(documents) as DocumentName[]).map(title =>
@@ -41,7 +37,8 @@ export function LegalLinks() {
     {open && <Rise key={open}>
       <Label accessibilityRole="header" style={ui.heading}>{open}</Label>
       <Label style={[ui.small, { color: color.food }]}>Draft for professional review before launch</Label>
-      {documents[open].map(line => <Label key={line} style={styles.copy}>{line}</Label>)}
+      {lines ? lines.map(line => <Label key={line} style={styles.copy}>{line}</Label>) :
+        <Label style={styles.copy}>Waiting for agreement…</Label>}
       <Button onPress={() => setOpen(undefined)}><Label style={styles.link}>Close document</Label></Button>
     </Rise>}
   </View>;
@@ -59,7 +56,9 @@ export function spaceKey(activate: () => void) {
   };
 }
 
-export function AgreementCard({ checked, change, disabled }: { checked: boolean; change: (value: boolean) => void; disabled: boolean }) {
+export function AgreementCard({ checked, change, disabled, terms }: {
+  checked: boolean; change: (value: boolean) => void; disabled: boolean; terms?: string;
+}) {
   const still = useReducedMotion();
   const check = useSharedValue(Number(checked));
   useEffect(() => {
@@ -80,24 +79,26 @@ export function AgreementCard({ checked, change, disabled }: { checked: boolean;
       <Label style={[styles.copy, { flex: 1 }]}>{wording}</Label>
     </Press>
     <Label style={media.sub}>You retain ownership of your original recordings.</Label>
-    <LegalLinks />
+    <LegalLinks terms={terms} />
   </View>;
 }
 
 export function AgreementPrompt({ close }: { close: () => void }) {
+  const agreement = useResource(currentAgreement);
   const [checked, set] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   async function save() {
-    if (!checked || busy) return;
+    if (!checked || busy || !agreement.data) return;
     setBusy(true);
-    try { await agree(); close(); }
+    try { await agree(agreement.data.version); close(); }
     catch (e) { setError(e instanceof Error ? e.message : 'Couldn’t save your agreement.'); }
     finally { setBusy(false); }
   }
   return <Sheet title="Before you contribute" close={() => { if (!busy) close(); }}>
-    <Label style={media.sub}>Review version {CONTENT_VERSION} before uploading or creating a clip. This covers your existing and future uploads from now on. You can keep using your account without accepting.</Label>
-    <AgreementCard checked={checked} change={set} disabled={busy} />
+    <Label style={media.sub}>Review version {agreement.data?.version ?? '…'} before uploading or creating a clip. This covers your existing and future uploads from now on. You can keep using your account without accepting.</Label>
+    <AgreementCard checked={checked} change={set} disabled={busy || !agreement.data} terms={agreement.data?.document} />
+    {!!agreement.error && <Pill label="Retry agreement" onPress={agreement.retry} />}
     {!!error && <Label accessibilityRole="alert" style={{ color: color.sponsor }}>{error}</Label>}
     <Pill label={busy ? 'Saving…' : 'Accept agreement'} icon={ShieldCheck} disabled={!checked || busy} onPress={save} />
   </Sheet>;

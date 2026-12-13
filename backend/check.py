@@ -1,6 +1,8 @@
 """End-to-end contract check against a running API: uv run python check.py [http://localhost:8000]
 Uploads a generated test video, waits for processing, and checks every response has the same keys as contract/mocks."""
 import json
+import os
+from urllib.parse import urlsplit
 import secrets
 import subprocess
 import sys
@@ -12,6 +14,8 @@ import uuid
 from pathlib import Path
 
 API = (sys.argv[1] if len(sys.argv) > 1 else "http://localhost:8000") + "/api"
+if os.getenv('CROWDLY_ENV') != 'development' or urlsplit(API).hostname not in ('localhost', '127.0.0.1'):
+    sys.exit("Run against a local test deployment with CROWDLY_ENV=development.")
 MOCKS = Path(__file__).parent.parent / "contract" / "mocks"
 
 
@@ -44,6 +48,7 @@ def same_shape(real, mock, where):
 
 
 def check(path, mock, **kw):
+    kw.setdefault("headers", auth)
     real = call(kw.pop("method", "GET"), path, **kw)
     same_shape(real, json.loads((MOCKS / mock).read_text()), path)
     return real
@@ -67,6 +72,7 @@ for invalid in (None, {}, {"accepted": True, "version": "0.9"},
 signup["agreement"] = {"accepted": True, "version": "1.0"}
 expect_error(422, "POST", "/users", {**signup, "birthday": "2001-02-29"})
 expect_error(422, "POST", "/users", {"username": username})
+auth = {}
 session = check("/users", "session.json", method="POST", body=signup)
 user = session["profile"]
 assert all(user[k] == signup[k] for k in ("username", "email", "name", "birthday"))
@@ -105,26 +111,21 @@ with tempfile.TemporaryDirectory() as tmp:
     v = check("/videos", "video-processing.json", method="POST", raw=raw, headers={**h, **auth})
     assert v["userId"] == user["id"]
 for _ in range(60):
-    v = call("GET", f"/videos/{v['id']}")
+    v = call("GET", f"/videos/{v['id']}", headers=auth)
     if v["status"] != "processing":
         break
     time.sleep(1)
 print("video:", v["status"], v["rejectReason"])
 check(f"/videos/{v['id']}", "video-accepted.json")
 check(f"/users/{user['id']}/videos", "user-videos.json", headers=auth)
-check("/videos?limit=5", "videos.json")
+expect_error(403, "GET", "/videos?limit=5", headers=auth)
 check("/map?at=2026-07-10T23:38:00%2B03:00&windowS=300", "map.json")
 check("/activity?from=2026-07-10T23:30:00%2B03:00&to=2026-07-11T00:00:00%2B03:00&bucketS=60", "activity.json")
 check(f"/song-plays/{sp}/multicam", "multicam.json")
 check("/missions?userId=" + user["id"], "missions.json")
 check("/replay", "replay.json")
-check("/dashboard", "dashboard.json")
-try:
-    check("/vision-settings", "vision-settings.json")
-except urllib.error.HTTPError as e:
-    if e.code != 503:
-        raise
-    print("vision-settings: 503, vision classifier not running")
+for path in ("/dashboard", "/vision-settings"):
+    expect_error(403, "GET", path, headers=auth)
 c = check("/clips", "clip-rendering.json", method="POST", body={"songPlayId": sp}, headers=auth)
 for _ in range(60):
     c = call("GET", f"/clips/{c['id']}", headers=auth)
@@ -137,7 +138,7 @@ clips = check(f"/users/{user['id']}/clips", "user-clips.json", headers=auth)["it
 assert clips[0]["id"] == c["id"] and clips[0]["createdAt"]
 if c["status"] == "ready":
     assert clips[0]["durationS"] > 0 and clips[0]["sourceCount"] > 0 and clips[0]["festival"]
-check(f"/videos/{v['id']}", "video-accepted.json", method="PATCH", body={"status": "accepted"})
+expect_error(403, "PATCH", f"/videos/{v['id']}", {"status": "accepted"}, headers=auth)
 for collection, item in (("videos", v), ("clips", c)):
     path = f"/{collection}/{item['id']}"
     expect_error(401, "DELETE", path)

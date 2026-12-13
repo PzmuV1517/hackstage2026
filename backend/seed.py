@@ -31,11 +31,11 @@ for f in sorted(p for p in folder.iterdir() if (mimetypes.guess_type(p)[0] or ""
     ids[call("/videos", body, {"Content-Type": f"multipart/form-data; boundary={b}", **auth})["id"]] = f.name
     print("uploaded", f.name)
 
-urllib.request.urlopen(urllib.request.Request(api + "/sessions/current", headers=auth, method="DELETE")).close()
 results = Counter()
 for vid, name in ids.items():
-    while (v := call(f"/videos/{vid}"))["status"] == "processing":
+    while (v := call(f"/videos/{vid}", headers=auth))["status"] == "processing":
         time.sleep(1)
     results[v["rejectReason"] or v["status"]] += 1
     print(f"{v['status']:9} {v['rejectReason'] or '':17} {name}")
+urllib.request.urlopen(urllib.request.Request(api + "/sessions/current", headers=auth, method="DELETE")).close()
 print(dict(results))
