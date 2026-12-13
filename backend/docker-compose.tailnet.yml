@@ -1,0 +1,7 @@
+# Opt-in: also serve the demo on this machine's Tailscale address (team access, not the public internet).
+# In .env: TAILNET_IP=<tailscale ip -4> and COMPOSE_FILE=docker-compose.yml:docker-compose.tailnet.yml
+services:
+  api: { ports: ["${TAILNET_IP:?set TAILNET_IP}:8000:8000"] }
+  seaweedfs: { ports: ["${TAILNET_IP:?set TAILNET_IP}:8333:8333"] }
+  vision: { ports: ["${TAILNET_IP:?set TAILNET_IP}:8001:8001"] }
+  web: { ports: ["${TAILNET_IP:?set TAILNET_IP}:8081:8081"] }

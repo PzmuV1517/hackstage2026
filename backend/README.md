@@ -25,6 +25,13 @@ From `frontend/`, run `npm ci` and `npm run web` with `EXPO_PUBLIC_API_URL=http:
 
 [API docs](http://localhost:8000/docs) and the [generated OpenAPI document](http://localhost:8000/openapi.json) are development-only. See [the HTTP contract](../contract/API.md) for the existing sign-in, registration, session, profile and consent routes and their errors.
 
+### Updating a local stack from before PR #38
+
+- Add the new settings from `.env.example` to `.env`. An existing database volume keeps `POSTGRES_PASSWORD=hack`; give `S3_KEY`, `S3_SECRET` and `SESSION_SECRET` fresh random values.
+- Accounts with passwords under 15 characters (the old demo accounts) must use **Forgot password**; the link lands in `backend/.mail/`. New demo seeds take `SEED_PASSWORD` (15+ characters).
+- `check.py` only runs with `CROWDLY_ENV=development` in the shell: `CROWDLY_ENV=development python3 check.py`.
+- Ports listen on localhost only. To host the demo for the team over Tailscale, see `docker-compose.tailnet.yml`.
+
 ## Account lifecycle
 
 - Registration stores an Argon2id password hash, the current content agreement acceptance and a new session atomically. The welcome email is informational. Failed delivery leaves the account accessible.
