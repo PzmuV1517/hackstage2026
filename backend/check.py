@@ -36,10 +36,14 @@ def expect_error(status, *args, **kw):
     raise AssertionError(f"Expected HTTP {status}")
 
 
+REPLAY_FIELDS = {"eventTime", "frozen"}  # API.md: mission feeds may add these for development replay
+
+
 def same_shape(real, mock, where):
     """Same keys at every level (only the first item of lists is compared)."""
     if isinstance(mock, dict):
-        assert isinstance(real, dict) and real.keys() == mock.keys(), f"{where}: keys {sorted(real)} != {sorted(mock)}"
+        keys = real.keys() - (REPLAY_FIELDS - mock.keys()) if isinstance(real, dict) else None
+        assert isinstance(real, dict) and keys == mock.keys(), f"{where}: keys {sorted(real)} != {sorted(mock)}"
         for k in mock:
             if mock[k] is not None and real[k] is not None:
                 same_shape(real[k], mock[k], f"{where}.{k}")
