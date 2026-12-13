@@ -80,4 +80,23 @@ From `frontend/` run `npm run typecheck`, `node --test src/player/montage.test.m
 
 The existing festival schedule is in `app/festival.json`. Put studio tracks in `data/songs/<songPlayId>.mp3`. Start `vision/api.py` separately and configure `VISION_URL` if needed. The classifier is skipped when unconfigured. See [the vision README](../vision/README.md).
 
+Uploads are private to signed-out visitors until their owner opts them into public replay (`PUT /api/videos/{id}/sharing`); seeded demo videos start private too, so the guest map stays empty until each owner opts in.
+
+### Demo settings
+
+All are development-only. Compose sets the first five by default; put the others in `.env` when you need them.
+
+| Setting | Default | Effect |
+|---|---|---|
+| `DEMO_NOW` | `2026-07-11T00:30:00+03:00` | Missions and the map replay the festival from this moment. Empty = real time |
+| `DEMO_CLOCK` | `frozen` | `frozen` keeps the clock on `DEMO_NOW`; empty lets it run from the API start |
+| `DEMO_FAKE_CHALLENGES` | `trenta` | These missions pass after `DEMO_FAKE_DELAY_S` (6 s) without TikTok or the model. Set it empty to have the model check them |
+| `DEMO_CLIP_CHALLENGES` | `trenta` | (web) These missions can use the preloaded clip in `data/demo/<id>.*` instead of a picked video |
+| `DEMO_TIME` | `2026-07-11T00:30:00+03:00` | (web) The festival moment the app shows |
+| `ORGANIZER_OPEN=1` | off | The dashboard's read-only reports and the inference debug page open without signing in. Anyone who can reach the app then sees uploads, people and receipts. Refused in production |
+| `STORE_ORGANIZER_IDS` | – | Comma-separated user IDs that manage Store offers (`STORE_STAFF_IDS` mark vouchers used). No two-factor needed in development |
+| `ZERNIO_API_KEY`, `APP_URL` | – | TikTok connection through Zernio, and where the app runs (TikTok login returns there) |
+| `VISION_URL`, `VLLM_URL`, `VLLM_MODEL`, `VISION_URL_PUBLIC` | – | Vision service and the model server on the GPU PC; see the vision README |
+| `TAILNET_IP`, `COMPOSE_FILE` | – | Team access over Tailscale through `docker-compose.tailnet.yml` |
+
 The optional demo assets in `backend/demo/` are private Git LFS footage with planted metadata and a commercial track. Never present them as real data. In a fresh local development deployment run `git lfs pull` and `CROWDLY_ENV=development python3 seed_demo.py` once. The helper asks for a password and affirmative permission. Only use material you may license. For an account with current consent, `python3 seed.py <folder> <username>` prompts for a password or reads `SEED_PASSWORD`. Duplicate uploads are rejected.
