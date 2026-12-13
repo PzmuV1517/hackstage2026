@@ -22,7 +22,7 @@ OFFSET_TOL = 4  # frames (~0.19 s) of jitter allowed around a position
 PEAKS = 5  # candidate positions taken from each window
 NONE_SCORE = 0.45  # score of "not the song" (crowd noise, talking): positions must beat it
 SWITCH = 0.3  # cost of changing position: the show must clearly jump, a chorus that sounds the same isn't enough
-# ponytail: tuned on the E85 live TikTok clips; loops repeating every 4 bars are why one window alone isn't trusted
+# Tuned on the E85 live TikTok clips; loops repeating every 4 bars are why one window alone isn't trusted
 
 
 def load_audio(path):
@@ -145,7 +145,7 @@ def match(video, songs):
 def sync_segments(path, captured_at):
     """-> list of {"songPlayId", "songStartS", "videoStartS", "durationS"}; only properly synced parts.
     Sound only: every song with a studio track is a candidate, the recording time is not used."""
-    # ponytail: matches against the whole library; pre-filter by captured_at (setlist time +- SLACK) once there are hundreds of tracks
+    # Matches against the whole library; pre-filter by captured_at (setlist time +- SLACK) once there are hundreds of tracks
     candidates = {id: song_chroma(sp["audioPath"]) for id, sp in SONG_PLAYS.items() if sp["audioPath"].exists()}
     return match(chroma(load_audio(path)), candidates) if candidates else []
 
