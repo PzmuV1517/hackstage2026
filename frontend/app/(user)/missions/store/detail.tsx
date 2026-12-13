@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Modal, ScrollView, View } from 'react-native';
+import { Modal, Platform, ScrollView, View } from 'react-native';
 import { uuid } from 'expo';
 import { router, useLocalSearchParams } from 'expo-router';
 import { CalendarDays, Check, Gift, MapPin, Sparkle, Ticket, Zap } from 'lucide-react-native';
@@ -13,6 +13,17 @@ import { previewRedemption } from '../../../../src/missions/store/demo';
 import { blocked, period, points } from '../../../../src/missions/store/model';
 import { Category, Cover, Empty, Line, StoreAction, StorePage, s } from '../../../../src/missions/store/StoreUI';
 import { useStore } from '../../../../src/missions/store/useStore';
+
+// Browsers only offer crypto.randomUUID (which expo's uuid.v4 uses on web) on HTTPS or localhost;
+// getRandomValues also works on a plain-HTTP demo address.
+function requestId() {
+  if (Platform.OS !== 'web') return uuid.v4();
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  b[6] = (b[6] & 15) | 64;
+  b[8] = (b[8] & 63) | 128;
+  const h = Array.from(b, x => x.toString(16).padStart(2, '0')).join('');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
 import { styles } from '../../../../src/missions/styles';
 import { color, fonts, ui } from '../../../../src/theme';
 
@@ -32,8 +43,8 @@ function Detail({ item, data, owner, refresh }: {
     pending.current = true;
     setBusy(true);
     setError('');
-    request.current ??= { requestId: uuid.v4(), revision: item.revision, previousCount: item.claimed };
     try {
+      request.current ??= { requestId: requestId(), revision: item.revision, previousCount: item.claimed };
       const result = await (USE_MOCKS ? previewRedemption(owner, item.id, request.current) :
         redeemReward(item.id, request.current));
       tick();
