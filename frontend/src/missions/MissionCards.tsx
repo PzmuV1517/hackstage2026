@@ -1,13 +1,13 @@
 import { useState } from 'react';
 import { Image, View } from 'react-native';
 import { router } from 'expo-router';
-import { ArrowRight, Check, ChevronRight, Coins, MapPin } from 'lucide-react-native';
+import { ArrowRight, Check, ChevronRight, Clock, Coins, MapPin } from 'lucide-react-native';
 import { acceptChallenge } from '../api';
 import { Press, tick } from '../components/AnimatedTabs';
 import { Label } from '../components/UI';
 import { color, fonts, ui } from '../theme';
 import { useObjectives } from './MissionProvider';
-import { message, paramsFor, type Objective } from './model';
+import { message, paramsFor, type Objective, phaseLabel } from './model';
 import { Notice, number, TikTokMark } from './Shared';
 import { styles } from './styles';
 
@@ -44,6 +44,10 @@ export function Metadata({ item }: Props) {
       {item.group === 'Completed' ? <Check size={15} color={tint} /> :
         <View style={{ width: 6, height: 6, backgroundColor: tint, borderRadius: 4 }} />}
       <Label style={[styles.tag, { fontSize: 12, color: tint }]}>{item.status}</Label>
+    </View>
+    <View style={[ui.row, { gap: 5 }]}>
+      <Clock size={14} color={color.silver} />
+      <Label style={[styles.small, { color: color.silver }]}>{phaseLabel[item.phase]}</Label>
     </View>
     <View style={[ui.row, { gap: 5, maxWidth: '100%' }]}>
       {site || qr || item.kind === 'preview' ? <MapPin size={14} color={color.silver} /> : <TikTokMark size={14} />}

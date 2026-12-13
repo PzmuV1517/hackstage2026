@@ -11,6 +11,7 @@
         "#CocaColaSpot"
       ],
       "points": 150,
+      "phase": "pre",
       "claim": {
         "status": "checking",
         "reason": null,
@@ -31,6 +32,7 @@
         "#TrentaPushups"
       ],
       "points": 200,
+      "phase": "pre",
       "claim": {
         "status": "passed",
         "reason": "Push-ups with a pizza box on the back, Trenta stand behind.",
@@ -51,6 +53,7 @@
         "#BPDrop"
       ],
       "points": 100,
+      "phase": "during",
       "claim": null
     },
     {
@@ -64,6 +67,7 @@
         "#BPSideView"
       ],
       "points": 120,
+      "phase": "during",
       "claim": null
     },
     {
@@ -77,6 +81,7 @@
         "#BPSquad"
       ],
       "points": 80,
+      "phase": "during",
       "claim": null
     },
     {
@@ -87,6 +92,7 @@
       "brand": null,
       "hashtags": [],
       "points": 2130,
+      "phase": "during",
       "claim": {
         "status": "passed",
         "reason": "Demo credit only. No admission or merchandise value.",

@@ -194,6 +194,7 @@ export interface Challenge {
   brand: string | null;
   hashtags: string[]; // put all of them in the TikTok caption
   points: number;
+  phase: "pre" | "during" | "post"; // when to do it relative to the set: before, during, after
   claim: {
     status: ClaimStatus;
     reason: string | null; // why it failed / wasn't found, or the classifier's note
