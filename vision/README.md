@@ -4,9 +4,10 @@ Decides whether an uploaded video is usable festival footage and tags what is in
 
 ```
 upload → backend: pipeline/run.py → filter.py ──POST video──▶ vision/api.py :8001 ──12 frames──▶ vLLM :8000 (GPU PC, Qwen3-VL)
+                                                                                                 or OpenRouter (same models, no GPU)
 ```
 
-`vision/api.py` takes 12 frames spread evenly across the whole video with ffmpeg (448 px, rotation applied), sends them to the model in one request, and answers `{accepted, festival, usable, tags, reason}`. It is Python 3 + ffmpeg only, with no pip installs. Run it yourself next to the backend (below), or as the `vision` service: put `VLLM_URL`, `VLLM_MODEL` and `VISION_URL=http://vision:8001` in `backend/.env`, then `docker compose up -d vision api`.
+`vision/api.py` takes 12 frames spread evenly across the whole video with ffmpeg (448 px, rotation applied), sends them to the model in one request, and answers `{accepted, festival, usable, tags, reason}`. It is Python 3 + ffmpeg only, with no pip installs. Run it yourself next to the backend (below), or as the `vision` service: put `VLLM_URL`, `VLLM_MODEL` (and for OpenRouter `VLLM_API_KEY`) and `VISION_URL=http://vision:8001` in `backend/.env`, then `docker compose up -d vision api`.
 
 ## Run it
 
@@ -37,6 +38,19 @@ New-NetFirewallRule -DisplayName "vLLM over Tailscale" -Direction Inbound -Proto
 
 Check it from the backend machine: `curl http://<pc-tailscale-ip>:8000/v1/models`.
 
+### Or: OpenRouter instead of a GPU PC
+
+The same Qwen3-VL models, paid per request: about $0.0004–0.0006 per video at current prices (8B ≈ 2,100 input + 150 output tokens). In `backend/.env`, then `docker compose up -d vision`:
+
+```
+VLLM_URL=https://openrouter.ai/api/v1
+VLLM_MODEL=qwen/qwen3-vl-8b-instruct
+VLLM_API_KEY=sk-or-...
+VLLM_MODELS=qwen/qwen3-vl-30b-a3b-instruct,qwen/qwen3-vl-235b-a22b-instruct   # optional: extra models for the :8001 debug page
+```
+
+The frames of every checked video then go to OpenRouter and the provider serving the model. With a key set, each request asks OpenRouter for providers that support `json_schema` (`provider.require_parameters`), because the answer must follow the schema.
+
 ### 2. Vision API (on the backend machine)
 
 ```sh
@@ -50,7 +64,9 @@ Run it on macOS, Linux or WSL, not with Windows Python: on Windows, ffmpeg can't
 | Env | Default | |
 |---|---|---|
 | `VLLM_URL` | `http://localhost:8000/v1` | vLLM's OpenAI-compatible API |
-| `VLLM_MODEL` | `qwen3-vl-4b` | must match `--served-model-name` |
+| `VLLM_MODEL` | `qwen3-vl-4b` | must match `--served-model-name` (OpenRouter: the model id) |
+| `VLLM_API_KEY` | | sent as `Authorization: Bearer`; needed for OpenRouter |
+| `VLLM_MODELS` | | comma-separated extra models the :8001 debug page may pick; nothing else is allowed |
 | `FRAMES` | `12` | keep ≤ the image count in `--limit-mm-per-prompt` |
 | `PORT` | `8001` | |
 | `CORS_ORIGIN` | `*` | the organizer debug page calls this API from the browser |
@@ -77,7 +93,8 @@ curl --data-binary @video.mov http://localhost:8001/classify
 |---|---|
 | `GET /` | Debug page (`debug.html`), see below |
 | `POST /classify` | Raw video body → `{accepted, festival, usable, tags, reason}`. Used by `filter.py` |
-| `POST /test` | Same, plus `frames` (what the model saw), `badFrames` and `tookS`. Header `X-Prompt` (URL-encoded) = prompt for this run only. Header `X-Mode: mission` = mission check, see below |
+| `POST /test` | Same, plus `frames` (what the model saw), `badFrames`, `model` and `tookS`. Header `X-Prompt` (URL-encoded) = prompt for this run only. Header `X-Mode: mission` = mission check, see below. Header `X-Model` = one of `GET /models`, for this run only |
+| `GET /models` | `{"models": [...]}`: `VLLM_MODEL` first, then `VLLM_MODELS` |
 | `GET /prompt`, `PUT /prompt` | `{"prompt": "..."}`: the saved prompt. `""` restores the default. The backend proxies them as `/api/vision-settings` |
 
 ## How the verdict is made
@@ -97,7 +114,7 @@ The default is `PROMPT` in `api.py`. Organizers edit it on the dashboard (**Clas
 
 ## Debug pages
 
-**`http://<host>:8001/`** is served by this API itself, needs no login, and works for anyone who can reach port 8001 (e.g. on the tailnet). It has the same Festival / Mission check as the organizer page below, but can't save the prompt.
+**`http://<host>:8001/`** is served by this API itself, needs no login, and works for anyone who can reach port 8001 (e.g. on the tailnet). It has the same Festival / Mission check as the organizer page below, plus a model picker (`VLLM_MODEL` and `VLLM_MODELS`), under **Model parameters** with the prompt. It can't save the prompt.
 
 **`/organizer/inference`** runs one video through the model with a prompt that is used for that run only. It shows the verdict, description, tags and the 12 frames, with any flagged problem next to each frame's time. It calls this API directly from the browser at `EXPO_PUBLIC_VISION_URL`, which docker compose sets from `VISION_URL_PUBLIC`. It doesn't save anything and skips the backend's GPS, time and song checks. Reach it from **Settings → Processing and moderation → Inference tools** (admins, or anyone while `ORGANIZER_OPEN=1` in development).
 
@@ -128,6 +145,7 @@ completed: true only if your description shows the person doing push-ups with th
 | Symptom | Fix |
 |---|---|
 | Every upload ends as `processing_failed` | The vision API isn't running, or vLLM can't be reached: `curl $VLLM_URL/models` |
+| `model server 401` / `402` | OpenRouter: `VLLM_API_KEY` is missing or wrong (401), or the account is out of credits (402) |
 | vLLM: `Address already in use` | An old server still holds :8000: `pkill -f "vllm serve"` |
 | vLLM: `... KV cache is needed, which is larger than the available KV cache memory` | Set the KV cache yourself (`--kv-cache-memory=<bytes>`). vLLM reserves memory for one 16-megapixel image during startup, which leaves almost nothing on a 16 GB card |
 | vLLM: `Free memory on device ... is less than desired GPU memory utilization` | Add `--gpu-memory-utilization 0.9`. The desktop already uses part of the VRAM |

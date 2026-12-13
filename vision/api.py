@@ -8,11 +8,14 @@ Needs python3 + ffmpeg only, no pip installs.
   curl --data-binary @video.mov http://localhost:8001/classify
   -> {"accepted": true, "festival": true, "usable": true, "tags": ["crowd", "night", ...], "reason": "..."}
   GET /                           # debug page (debug.html): run /test on a video with a one-off prompt
+  GET /models  # {"models": [...]}: what the debug page may pick, first = VLLM_MODEL
   GET /prompt, PUT /prompt {"prompt": "..."}   # the prompt organizers edit; saved in prompt.txt, "" restores PROMPT
   POST /test   # like /classify, plus the frames the model saw and tookS; header X-Prompt (URL-encoded) = one-off prompt
                # header X-Mode: mission -> the prompt describes a mission; answers {accepted, completed, tags, reason}
+               # header X-Model: one of GET /models, for this run only
 
-Env: VLLM_URL (default http://localhost:8000/v1), VLLM_MODEL (qwen3-vl-4b), FRAMES (12), PORT (8001), CORS_ORIGIN (*).
+Env: VLLM_URL (default http://localhost:8000/v1), VLLM_MODEL (qwen3-vl-4b), VLLM_API_KEY (for a hosted API such as OpenRouter),
+VLLM_MODELS (comma-separated extra models the debug page may pick), FRAMES (12), PORT (8001), CORS_ORIGIN (*).
 """
 import base64
 import json
@@ -22,6 +25,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -29,6 +33,9 @@ from pathlib import Path
 
 VLLM_URL = os.environ.get("VLLM_URL", "http://localhost:8000/v1")
 MODEL = os.environ.get("VLLM_MODEL", "qwen3-vl-4b")
+# Allowlist, so the open debug page can't run arbitrary (paid) models.
+MODELS = list(dict.fromkeys([MODEL] + [m.strip() for m in os.environ.get("VLLM_MODELS", "").split(",") if m.strip()]))
+API_KEY = os.environ.get("VLLM_API_KEY")  # hosted OpenAI-compatible API, e.g. VLLM_URL=https://openrouter.ai/api/v1
 FRAMES = int(os.environ.get("FRAMES", 12))  # keep <= the image count in vllm's --limit-mm-per-prompt
 EDGE = 448  # longest frame edge in px, ~110-200 tokens per frame
 DEBUG_PAGE = Path(__file__).with_name("debug.html")
@@ -122,8 +129,11 @@ def frames(path):
     return result
 
 
-def classify(path, system=None, debug=False, mission=False):
+def classify(path, system=None, debug=False, mission=False, model=None):
     start = time.monotonic()
+    model = model or MODEL
+    if model not in MODELS:
+        raise ValueError(f"model {model!r} is not in VLLM_MODELS")
     if mission and not system:
         raise ValueError("a mission check needs a prompt describing the mission")
     system, schema = system or prompt(), MISSION_SCHEMA if mission else SCHEMA
@@ -131,12 +141,19 @@ def classify(path, system=None, debug=False, mission=False):
     content = []
     for t, url in shots:
         content += [{"type": "text", "text": f"{t:.1f}s"}, {"type": "image_url", "image_url": {"url": url}}]
-    body = {"model": MODEL, "temperature": 0, "max_tokens": 500,
+    body = {"model": model, "temperature": 0, "max_tokens": 500,
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": content}],
             "response_format": {"type": "json_schema", "json_schema": {"name": "video", "schema": schema, "strict": True}}}
-    req = urllib.request.Request(VLLM_URL + "/chat/completions", json.dumps(body).encode(), {"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=120) as r:
-        a = json.loads(json.load(r)["choices"][0]["message"]["content"])
+    headers = {"Content-Type": "application/json"}
+    if API_KEY:
+        headers["Authorization"] = "Bearer " + API_KEY
+        body["provider"] = {"require_parameters": True}  # OpenRouter: only providers that honor json_schema
+    req = urllib.request.Request(VLLM_URL + "/chat/completions", json.dumps(body).encode(), headers)
+    try:
+        with urllib.request.urlopen(req, timeout=120) as r:
+            a = json.loads(json.load(r)["choices"][0]["message"]["content"])
+    except urllib.error.HTTPError as e:  # surface the server's message (no credits, model not found, ...)
+        raise RuntimeError(f"model server {e.code}: {e.read().decode(errors='replace')[:300]}") from None
     # The model can't count across frames: quality tags come from its per-frame judgments, only when most frames have the problem.
     bad = a.get("bad_frames", [])
     quality = [p for p in sorted(QUALITY) if sum(b["problem"] == p for b in bad) * 2 > len(shots)]
@@ -149,7 +166,7 @@ def classify(path, system=None, debug=False, mission=False):
     else:
         res = {"accepted": a["festival"] and a["usable"], "festival": a["festival"], "usable": a["usable"], "tags": tags, "reason": a["reason"]}
     if debug:  # what the model saw, for the organizer debug page
-        res |= {"frames": [{"timeS": round(t, 1), "url": url} for t, url in shots], "badFrames": bad, "tookS": round(time.monotonic() - start, 1)}
+        res |= {"frames": [{"timeS": round(t, 1), "url": url} for t, url in shots], "badFrames": bad, "model": model, "tookS": round(time.monotonic() - start, 1)}
     return res
 
 
@@ -167,7 +184,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(204)
         self.send_header("Access-Control-Allow-Origin", CORS_ORIGIN)
         self.send_header("Access-Control-Allow-Methods", "GET, PUT, POST")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Prompt, X-Mode")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Prompt, X-Mode, X-Model")
         self.end_headers()
 
     def do_GET(self):
@@ -178,6 +195,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
             return self.wfile.write(data)
+        if self.path == "/models":
+            return self.reply(200, {"models": MODELS})
         if self.path != "/prompt":
             return self.send_error(404)
         self.reply(200, {"prompt": prompt()})
@@ -210,7 +229,8 @@ class Handler(BaseHTTPRequestHandler):
             f.flush()
             try:
                 system = urllib.parse.unquote(self.headers.get("X-Prompt", "")) if test else None  # one-off, not saved
-                code, res = 200, classify(f.name, system, debug=test, mission=test and self.headers.get("X-Mode") == "mission")
+                code, res = 200, classify(f.name, system, debug=test, mission=test and self.headers.get("X-Mode") == "mission",
+                                           model=test and self.headers.get("X-Model") or None)
             except Exception as e:  # unreadable video or inference server down/bad answer
                 code, res = 500, {"error": str(e)}
         self.reply(code, res)
