@@ -509,20 +509,21 @@ def claim_challenge(id: str, bg: BackgroundTasks, file: UploadFile | None = None
     if c["kind"] == "qr":
         raise HTTPException(409, "Scan the QR code to complete this mission.")
     if not claim:
-        raise HTTPException(409, "Accept the challenge first, then post it on TikTok.")
+        raise HTTPException(409, "Accept the mission first.")
     if claim["status"] in ("checking", "passed"):
         return challenge_out(c, claim)
     fake = id in tiktok.FAKE
-    connected = one("SELECT tiktok_account_id FROM users WHERE id = %s", user["id"])["tiktok_account_id"]
-    if not fake and not connected and not file:
-        raise HTTPException(409, "Connect your TikTok account, or add the video to check it here.")
     clip = None
-    if file and not fake:  # with TikTok: the video they posted (TikTok only gives us the cover); without: checked as is
+    if file and not fake:  # the uploaded video is what the vision model checks (TikTok verification is off)
         if not (file.content_type or "").startswith("video/"):
-            raise HTTPException(415, "Add the video you posted.")
+            raise HTTPException(415, "Add a video of you doing the mission.")
         with tempfile.NamedTemporaryFile(suffix=os.path.splitext(file.filename or "")[1] or ".mp4", delete=False) as tmp:
             shutil.copyfileobj(file.file, tmp)
         clip = tmp.name
+    if not fake and not clip:
+        clip = tiktok.demo_clip(id)  # demo rig: a preloaded clip in data/demo, if there is one
+    if not fake and not clip:
+        raise HTTPException(409, "Add a video of you doing the mission.")
     # Concurrent requests must never reopen a verified award or start duplicate checks.
     claim = one("""UPDATE claims SET status = 'checking', reason = NULL
                    WHERE id = %s AND status NOT IN ('checking', 'passed') RETURNING *""", claim["id"])
@@ -532,10 +533,8 @@ def claim_challenge(id: str, bg: BackgroundTasks, file: UploadFile | None = None
         return challenge_out(c, own_claim(user, id)[1])
     if fake:
         bg.add_task(tiktok.fake_verify, claim["id"])
-    elif not connected:
-        bg.add_task(tiktok.verify_upload, claim["id"], clip)
     else:
-        bg.add_task(tiktok.verify, claim["id"], clip or tiktok.demo_clip(id))
+        bg.add_task(tiktok.verify_upload, claim["id"], clip)
     return challenge_out(c, claim)
 
 

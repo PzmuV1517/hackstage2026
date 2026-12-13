@@ -54,15 +54,14 @@ function Hashtags({ tags }: { tags: string[] }) {
 
 export function Requirements({ item, short = false }: { item: Objective; short?: boolean }) {
   const site = item.kind === 'location' ? item.site : undefined;
-  const tags = item.kind === 'tiktok' ? item.challenge.hashtags : [];
+  const tags: string[] = [];  // TikTok verification is off: no hashtags to post
   const window = site?.mission;
   const qr = item.kind === 'tiktok' && item.challenge.kind === 'qr';
   const instructions = item.kind === 'preview' ? item.steps : qr ? [item.description, 'Tap “Scan QR code” and point your camera at the code.',
     'The mission completes the moment the code is recognised.'] :
     site ? [item.description, 'Use the original video with its recording time and location intact.'] :
-    [item.description, short ? 'Choose the same video you posted on TikTok.' :
-      'Post on TikTok from your linked account' + (tags.length ? ' with all the hashtags below.' : '.'),
-    ...(short ? [] : ['Return here and submit the original video for verification.'])];
+    [item.description, short ? 'Choose a video of you doing the mission.' : 'Film yourself doing the mission.',
+    ...(short ? [] : ['Upload it here. The video is checked automatically.'])];
   return <View style={{ gap: 11 }}>
     <Label style={styles.section}>{short ? 'Mission requirements' : 'What to do'}</Label>
     {instructions.map((text, i) => <View key={i} style={[ui.row, { alignItems: 'flex-start', gap: 11 }]}>
@@ -112,7 +111,6 @@ function Actions({ item }: { item: Objective }) {
       <Label style={{ color: color.accent }}>QR scanned · +{claim.points} credits</Label></View> :
     <Pill label="Scan QR code" onPress={() => router.push({ pathname: '/missions/scan', params })} />;
   const verify = () => router.push({ pathname: '/missions/verification', params });
-  const connect = () => router.push({ pathname: '/missions/tiktok', params: { challengeId: id } });
   if (!claim) return <>
     <Accept item={item} />
     <DemoNote>Accepting previews the flow. No real rewards are issued.</DemoNote>
@@ -121,15 +119,7 @@ function Actions({ item }: { item: Objective }) {
   return <View style={{ gap: 11 }}>
     {claim.status !== 'accepted' && <Notice>{claim.reason || item.status}</Notice>}
     {!!error && <Notice>{error}</Notice>}
-    {!list?.tiktok.connected ? <>
-      <Pill label="Connect TikTok" onPress={connect} />
-      <Pill secondary icon={Upload} label="Check a video from my device" onPress={submit} />
-    </> : <>
-      <Pill label="Open TikTok" secondary icon={ExternalLink} onPress={() =>
-        openPost('https://www.tiktok.com/upload').catch(e => setError(message(e)))} />
-      <Pill icon={Send} label={claim.status === 'accepted' ? 'I posted it' : 'Retry verification'} onPress={submit} />
-      <DemoNote>TikTok opens separately. No post is needed to preview submission.</DemoNote>
-    </>}
+    <Pill icon={Upload} label={claim.status === 'accepted' ? 'Submit video' : 'Retry verification'} onPress={submit} />
     {claim.status !== 'accepted' && <LinkRow label="View verification" onPress={verify} />}
   </View>;
 }

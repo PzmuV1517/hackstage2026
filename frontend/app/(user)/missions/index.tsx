@@ -35,7 +35,7 @@ function Hero() {
     </View>
     <View style={{ gap: 4 }}>
       <Label accessibilityRole="header" style={[ui.title, { fontSize: 39, letterSpacing: -1.6 }]}>Missions</Label>
-      <Label style={{ fontSize: 14, lineHeight: 19, textShadowColor: '#000', textShadowRadius: 4 }}>Capture the festival. Earn credits.{'\n'}Share your moments on TikTok.</Label>
+      <Label style={{ fontSize: 14, lineHeight: 19, textShadowColor: '#000', textShadowRadius: 4 }}>Capture the festival. Earn credits.{'\n'}Film it, upload it, get verified.</Label>
     </View>
     {open && <View style={[styles.panel, { position: 'absolute', top: 54, right: 18, gap: 3, paddingVertical: 6, zIndex: 2 }]}>
       <Press onPress={() => setOpen(false)} style={[ui.between, { minHeight: 49 }]}>
@@ -52,7 +52,6 @@ function Hero() {
 function Summary() {
   const { list, signedOut } = useObjectives();
   const { data } = useStore({ earnings: list?.points });
-  const linked = list?.tiktok.connected;
   const narrow = useWindowDimensions().width < 375;
   const tile = [styles.surface, ui.row, { height: 70, paddingHorizontal: narrow ? 9 : 10, gap: narrow ? 6 : 7 }];
   return <View style={[ui.row, { marginTop: -23 }]}>
@@ -64,16 +63,6 @@ function Summary() {
         <Label style={styles.small}>{signedOut ? 'Browse offers' : data?.demo ? 'Store · Demo pts' : 'Store · Points'}</Label>
       </View>
       {!narrow && <ChevronRight color={color.secondary} size={15} />}
-    </Press>
-    <Press accessibilityLabel="TikTok account" onPress={() => router.push('/missions/tiktok')} style={[...tile, { flex: 1 }]}>
-      <View style={[styles.circle, { backgroundColor: '#050505', width: narrow ? 29 : 36 }]}><TikTokMark size={narrow ? 19 : 23} /></View>
-      <View style={{ flexShrink: 1, gap: 2 }}>
-        <Label style={{ fontFamily: fonts.medium, fontSize: 14 }}>TikTok</Label>
-        <Label numberOfLines={1} adjustsFontSizeToFit style={[styles.tag, { color: linked ? color.accent : color.vip }]}>
-          {signedOut ? 'Sign in' : !list ? '—' : linked ? USE_MOCKS ? 'Demo linked' : 'Connected' : 'Connect'}
-        </Label>
-      </View>
-      {!narrow && (linked ? <BadgeCheck fill={color.accent} color={color.bg} size={16} /> : <ChevronRight size={15} color={color.text} />)}
     </Press>
   </View>;
 }
@@ -94,7 +83,7 @@ export default function Missions() {
     refreshControl={<RefreshControl refreshing={local.refreshing} onRefresh={reload} tintColor={color.accent} />}>
     <Hero />
     <Summary />
-    {signedOut && <LinkRow label="Sign in for TikTok missions" onPress={() => router.push('/profile')} />}
+    {signedOut && <LinkRow label="Sign in for missions" onPress={() => router.push('/profile')} />}
     {!!local.error && <Notice retry={reload}>{local.error}</Notice>}
     {!!error && <Notice retry={reload}>{error}</Notice>}
     <View style={[ui.row, { gap: 12 }]}>

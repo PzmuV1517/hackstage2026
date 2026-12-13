@@ -22,7 +22,6 @@ export default function Wallet() {
   const stats = [
     { label: 'Verified missions', value: verified.length, icon: BadgeCheck },
     { label: 'Mission rewards', value: sum('points'), icon: Trophy },
-    { label: 'TikTok views', value: sum('views'), icon: Eye },
     { label: 'View credits', value: sum('viewPoints'), icon: Coins },
   ];
   return <Page title="Credits Wallet">

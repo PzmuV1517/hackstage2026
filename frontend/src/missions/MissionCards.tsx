@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Image, View } from 'react-native';
 import { router } from 'expo-router';
-import { ArrowRight, Check, ChevronRight, Clock, Coins, MapPin } from 'lucide-react-native';
+import { ArrowRight, Check, ChevronRight, Clock, Coins, Film, MapPin } from 'lucide-react-native';
 import { acceptChallenge } from '../api';
 import { Press, tick } from '../components/AnimatedTabs';
 import { Label } from '../components/UI';
@@ -17,7 +17,7 @@ export function MissionCover({ item, expanded, featured }: Props & { expanded?: 
   const challenge = item.kind === 'tiktok' ? item.challenge : undefined;
   const reward = item.kind === 'preview' ? item.reward : challenge?.claim?.status === 'passed' ? challenge.claim.points : item.kind === 'location' ? item.site.mission.points : challenge?.points;
   const badge = featured ? 'FEATURED' : item.kind === 'preview' ? item.badge : challenge?.kind === 'qr' ? 'QR' :
-    challenge?.brand ? 'SPONSORED' : challenge ? 'TIKTOK' : 'ON SITE';
+    challenge?.brand ? 'SPONSORED' : challenge ? 'VIDEO' : 'ON SITE';
   return <View style={{ width: '100%', aspectRatio: expanded ? 1.86 : featured ? 2.4 : 2.9, backgroundColor: '#17101e' }}>
     <Image source={item.image} style={styles.image} />
     <View style={[ui.between, { padding: 13 }]}>
@@ -50,10 +50,10 @@ export function Metadata({ item }: Props) {
       <Label style={[styles.small, { color: color.silver }]}>{phaseLabel[item.phase]}</Label>
     </View>
     <View style={[ui.row, { gap: 5, maxWidth: '100%' }]}>
-      {site || qr || item.kind === 'preview' ? <MapPin size={14} color={color.silver} /> : <TikTokMark size={14} />}
+      {site || qr || item.kind === 'preview' ? <MapPin size={14} color={color.silver} /> : <Film size={14} color={color.silver} />}
       <Label style={[styles.small, { flexShrink: 1, color: color.silver }]}>{site ? site.location : qr ? 'Scan a QR code' :
         item.kind === 'preview' ? item.where :
-        brand ? 'TikTok · ' + brand : 'TikTok'}</Label>
+        brand ? 'Video check · ' + brand : 'Video check'}</Label>
     </View>
   </View>;
 }

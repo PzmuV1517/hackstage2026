@@ -43,9 +43,9 @@ export default function Verification() {
   const { item, missing, error, refresh } = useObjective();
   const [issue, setIssue] = useState('');
   if (item?.kind !== 'tiktok') return <Page title="Verification">
-    <Missing accountRequired error={item ? 'This mission doesn’t require TikTok verification.' : missing} />
+    <Missing accountRequired error={item ? 'This mission doesn’t need a video check.' : missing} />
   </Page>;
-  const { claim, points, hashtags } = item.challenge;
+  const { claim, points } = item.challenge;
   const params = paramsFor(item);
   const detail = () => router.dismissTo({ pathname: '/missions/detail', params });
   const status = claim?.status;
@@ -56,9 +56,9 @@ export default function Verification() {
   const total = passed ? claim.points + claim.viewPoints : 0;
   const review = passed ? 'Verified' : failed ? item.status : checking ? 'In review' : 'Awaiting submission';
   const explanation = claim?.reason || (passed ? 'Your post met the mission requirements.' :
-    status === 'not_found' ? 'Check all hashtags and the linked account, then retry.' :
-    failed ? 'Review the mission requirements and try again.' : checking ? 'Matching the post and checking the original video.' :
-      'Crowdly will check your TikTok post and video together.');
+    status === 'not_found' ? 'The check couldn’t run. Try again.' :
+    failed ? 'Review the mission requirements and try again.' : checking ? 'Checking your video.' :
+      'Crowdly checks your video against the mission.');
   return <Page title="Verification">
     <View style={[styles.surface, ui.row, { padding: 10, gap: 13 }]}>
       <Image source={item.image} style={{ width: 76, height: 66, borderRadius: 12 }} />
@@ -72,17 +72,17 @@ export default function Verification() {
     {!!error && <Notice retry={refresh}>{error}</Notice>}
     <View style={{ paddingHorizontal: 7 }} accessibilityLiveRegion="polite">
       <Step index={0} title="Mission accepted" state={claim ? 'complete' : 'pending'} last={false}
-        body={!claim ? 'Accept the mission before posting.' : hashtags.length ? hashtags.join(' ') : 'Mission added to your progress.'} />
-      <Step index={1} title="Original video" state={!claim || accepted ? 'pending' : 'complete'} last={false}
-        body={!claim || accepted ? 'Post on TikTok and choose the same video.' : USE_MOCKS ? 'Example submission' : 'Submitted to Crowdly.'} />
-      <Step index={2} title="TikTok & content verification" body={explanation} last={false}
+        body={!claim ? 'Accept the mission first.' : 'Mission added to your progress.'} />
+      <Step index={1} title="Your video" state={!claim || accepted ? 'pending' : 'complete'} last={false}
+        body={!claim || accepted ? 'Upload a video of you doing the mission.' : USE_MOCKS ? 'Example submission' : 'Submitted to Crowdly.'} />
+      <Step index={2} title="Video check" body={explanation} last={false}
         state={passed ? 'complete' : failed ? 'failed' : checking ? 'processing' : 'pending'} />
       <Step index={3} title="Credit reward" last state={passed ? 'complete' : 'pending'}
-        body={passed ? '+' + number(claim.points) + ' mission · +' + number(claim.viewPoints) + ' from views' :
+        body={passed ? '+' + number(claim.points) + ' credits' :
           failed ? 'No credits awarded.' : number(points) + ' credits if verified'} />
     </View>
     {checking && <View style={styles.panel}>
-      <Progress label={USE_MOCKS ? 'Review preview' : 'Checking your TikTok post…'} />
+      <Progress label={USE_MOCKS ? 'Review preview' : 'Checking your video…'} />
       <Label style={styles.small}>{USE_MOCKS ? 'This example stays in review. Completed shows a verified example.' :
         'You can leave this screen and check back under In Review.'}</Label>
     </View>}
@@ -91,12 +91,10 @@ export default function Verification() {
         <Coins size={35} color={color.accent} />
         <View style={{ flex: 1 }}>
           <CreditCounter value={total} />
-          <Label style={[styles.small, { color: color.accent }]}>{USE_MOCKS ? 'Example credits' : 'Credits earned'} · {number(claim.views)} views</Label>
+          <Label style={[styles.small, { color: color.accent }]}>{USE_MOCKS ? 'Example credits' : 'Credits earned'}</Label>
         </View>
       </View>
       <Pill label="Credits Wallet" icon={Wallet} onPress={() => router.push('/missions/wallet')} />
-      {!USE_MOCKS && claim.postUrl && <Pill secondary icon={ExternalLink} label="View on TikTok"
-        onPress={() => openPost(claim.postUrl!).catch(e => setIssue(message(e)))} />}
       {!!issue && <Notice>{issue}</Notice>}
     </Rise>}
     {failed && <Pill label="Retry verification" icon={RotateCw} onPress={() =>
