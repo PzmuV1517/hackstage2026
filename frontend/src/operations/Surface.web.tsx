@@ -24,6 +24,7 @@ import type { Profile } from '../../../contract/types';
 import type { Catalog, Filters, Snapshot } from '../../../contract/operations';
 import { Wordmark } from '../components/UI';
 import { signOut } from '../player/account';
+import { OrganizerAccess } from './OrganizerAccess';
 import { Context, Dialog, Waiting, fmt, instant, nav, useDesk, useRead, wall, when } from './desk';
 import './workspace.css';
 import { Overview, Activity } from './Overview';
@@ -86,6 +87,7 @@ export function Workspace({ user, children }: { user: Profile; children: ReactNo
       document.removeEventListener('visibilitychange', poll);
     };
   }, []);
+  if (user.role === 'user' && catalog.forbidden) return <OrganizerAccess username={user.username} />;
   if (!event || !data || !catalog.data)
     return (
       <div className="ops loading">
@@ -156,7 +158,7 @@ export function Workspace({ user, children }: { user: Profile; children: ReactNo
           <div className="brand">
             <div>
               <Wordmark textOnly />
-              <p>Organizer Dashboard</p>
+              <p>{user.role === 'user' ? 'Local preview · Read only' : 'Organizer Dashboard'}</p>
             </div>
             <button
               className="flat"

@@ -4,9 +4,11 @@ import json
 import os
 from collections import Counter
 from datetime import datetime, timedelta, timezone
+from ipaddress import ip_address
 from typing import Literal
+from urllib.parse import urlsplit
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from psycopg.types.json import Jsonb
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
@@ -20,7 +22,46 @@ def prevent_cache(response: Response):
     response.headers["Cache-Control"] = "private, no-store"
 
 
-router = APIRouter(prefix="/api/operations", dependencies=[Depends(auth.moderator), Depends(prevent_cache)])
+LOOPBACK = {"localhost", "127.0.0.1", "::1"}
+LOCAL_REPORTS = {
+    "/api/operations/" + path
+    for path in ("catalog", "snapshot", "library", "reels", "submissions", "receipts", "sponsors", "people", "history")
+}
+
+
+def local_connection(request: Request):
+    if not request.client or any(h in request.headers for h in ("forwarded", "x-forwarded-for", "x-forwarded-host", "x-real-ip")):
+        return False
+    try:
+        peer = ip_address(request.client.host)
+    except ValueError:
+        return False
+    # Docker can translate a host loopback connection to the bridge gateway.
+    return peer.is_loopback or (peer.is_private and str(peer) == os.getenv("ORGANIZER_DEMO_DOCKER_GATEWAY"))
+
+
+def report_reader(request: Request, user=Depends(auth.current_user)):
+    """Opt-in, local browser access to reports only. Never grant a privileged role."""
+    origin = request.headers.get("origin")
+    if (
+        user["role"] == "user"
+        and not security.PROD
+        and os.getenv("ORGANIZER_DEMO") == "1"
+        and request.method == "GET"
+        and request.url.path in LOCAL_REPORTS
+        and security.browser(request)
+        and origin in security.ORIGINS
+        and urlsplit(origin).hostname in LOOPBACK
+        and urlsplit(security.FRONTEND).hostname in LOOPBACK
+        and urlsplit(security.PUBLIC_API).hostname in LOOPBACK
+        and request.url.hostname in LOOPBACK
+        and local_connection(request)
+    ):
+        return user
+    return auth.moderator(user)
+
+
+router = APIRouter(prefix="/api/operations", dependencies=[Depends(report_reader), Depends(prevent_cache)])
 DEMO = not security.PROD and bool(
     os.getenv("DEMO_NOW") or os.getenv("DEMO_FAKE_CHALLENGES", "").strip() or os.getenv("STORE_DEMO") == "1"
 )
@@ -46,13 +87,15 @@ def editions(user):
         **{k: FESTIVAL[k] for k in ("name", "startsAt", "endsAt")},
     }
     # Only the active festival owns the single-festival Store, claims and schedule.
+    if user["role"] == "user":
+        return
     for event in json.loads(os.getenv("FESTIVAL_ARCHIVES", "[]")):
         if event["id"] != "current" and user["id"] in event["operators"]:
             yield {"readOnly": True, **{k: event[k] for k in ("id", "name", "startsAt", "endsAt", "timezone")}}
 
 
 @router.get("/catalog")
-def catalog(user=Depends(auth.moderator)):
+def catalog(user=Depends(report_reader)):
     return dict(
         editions=list(editions(user)), store=rewards.role(user), demo=DEMO, vision=bool(os.getenv("VISION_URL"))
     )
@@ -76,7 +119,7 @@ def scope(
     range: Literal["all", "day", "week", "festival", "custom"] = "all",
     since: AwareDatetime | None = None,
     until: AwareDatetime | None = None,
-    user=Depends(auth.moderator),
+    user=Depends(report_reader),
 ):
     entry = next((e for e in editions(user) if e["id"] == event), None)
     if not entry:

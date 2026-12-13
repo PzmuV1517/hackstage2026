@@ -3,7 +3,7 @@ import { router } from 'expo-router';
 import { X } from 'lucide-react-native';
 import type { Profile } from '../../../contract/types';
 import type { Catalog, Edition, Filters, Snapshot } from '../../../contract/operations';
-import { operations } from '../api';
+import { ApiError, operations } from '../api';
 
 export const lime = '#c4ff32',
   violet = '#cb61ff';
@@ -50,7 +50,7 @@ export const useDesk = () => useContext(Context)!;
 type Params = Record<string, string | number | undefined>;
 export function useRead<T>(endpoint: string, params: Params = {}, revision = 0, enabled = true) {
   const key = endpoint + JSON.stringify(params);
-  const [result, set] = useState<{ key: string; data?: T; error?: string }>();
+  const [result, set] = useState<{ key: string; data?: T; error?: string; forbidden?: boolean }>();
   const [attempt, retry] = useState(0);
   useEffect(() => {
     if (!enabled) return;
@@ -60,8 +60,9 @@ export function useRead<T>(endpoint: string, params: Params = {}, revision = 0, 
         if (!controller.signal.aborted) set({ key, data });
       })
       .catch((e) => {
-        if (!controller.signal.aborted)
-          set((old) => ({ key, data: old?.key === key ? old.data : undefined, error: e.message }));
+        if (controller.signal.aborted) return;
+        if (e instanceof ApiError && e.status === 403) set({ key, error: e.message, forbidden: true });
+        else set((old) => ({ key, data: old?.key === key ? old.data : undefined, error: e.message }));
       });
     return () => controller.abort();
   }, [key, attempt, revision, enabled]);

@@ -190,7 +190,7 @@ function Collections({ picks, update }: { picks: Highlight[]; update: (p: Highli
 }
 export function Library({ studio = false }: { studio?: boolean }) {
   const query = useLocalSearchParams<Record<string, string>>();
-  const { data, edition, filters, canEdit } = useDesk();
+  const { data, edition, filters, canEdit, user } = useDesk();
   const [filter, apply] = useState<Record<string, string>>({}),
     [grid, tiles] = useState(true),
     [page, go] = useState(0);
@@ -228,7 +228,7 @@ export function Library({ studio = false }: { studio?: boolean }) {
   const rows = result.data?.rows ?? [],
     item = rows.find((v) => v.id === selected);
   const write = useWrite();
-  const canModerate = !studio && !edition.readOnly;
+  const canModerate = user.role !== 'user' && !studio && !edition.readOnly;
   function choices(name: string, title: string, values: string[][]) {
     return (
       <select

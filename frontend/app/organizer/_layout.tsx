@@ -1,23 +1,36 @@
-import { Redirect, Slot, router, usePathname } from 'expo-router';
+import { Navigator, Redirect, Slot, router, usePathname } from 'expo-router';
 import { Workspace } from '../../src/operations/Surface';
 import { Platform, View } from 'react-native';
-import { Button, Label, Wordmark } from '../../src/components/UI';
+import { Button, Label, Pending, Wordmark } from '../../src/components/UI';
+import { OrganizerAccess } from '../../src/operations/OrganizerAccess';
 import { useAccount } from '../../src/player/account';
 import { color, space, ui } from '../../src/theme';
 import { useStore } from '../../src/missions/store/useStore';
 
 export default function OrganizerLayout() {
-  const { data, error } = useStore();
+  // Preserve the requested URL through sign-in and session expiry.
+  return <Navigator><OrganizerGate /></Navigator>;
+}
+
+function OrganizerGate() {
+  const { data, error, refresh } = useStore();
   const account = useAccount();
   const path = usePathname();
   if (!account) return null;
-  if (!account.user) return <Redirect href="/profile" />;
   const rewards = path === '/organizer/rewards';
-  if (rewards && !data && !error) return null;
-  if (rewards ? !data || data.role === 'attendee' : account.user.role === 'user') return <Redirect href="/profile" />;
+  if (!account.user) return <OrganizerAccess rewards={rewards} />;
+  if (rewards && !data) return <Pending error={error} retry={refresh} />;
+  // The API decides whether this local web session can read festival reports.
+  const preview = __DEV__ && Platform.OS === 'web' && typeof window !== 'undefined'
+    && ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname)
+    && !rewards && path !== '/organizer/diagnostics' && path !== '/organizer/inference';
+  const allowed = rewards
+    ? data?.role === 'organizer' || data?.role === 'staff'
+    : preview || account.user.role === 'admin' || account.user.role === 'moderator';
+  if (!allowed) return <OrganizerAccess key={account.user.id} username={account.user.username} rewards={rewards} />;
   const admin = account.user.role === 'admin';
   if (!admin && path === '/organizer/inference') return <Redirect href="/organizer" />;
-  if (Platform.OS === 'web' && account.user.role !== 'user') {
+  if (Platform.OS === 'web' && (preview || account.user.role !== 'user')) {
     return <Workspace key={account.user.id} user={account.user}><Slot /></Workspace>;
   }
   return <View style={ui.fill}>
