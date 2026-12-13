@@ -29,7 +29,8 @@ if input("Accept this agreement for the local demo uploads you have rights to us
 agreement = {"accepted": True, "version": document["version"]}
 CAMERAS = {"ana": "e85_cam1_left", "mihai": "e85_cam2_center", "ioana": "e85_cam3_right",
            "radu": "e85_cam4_back_left", "elena": "e85_cam5_back_right", "tudor": "e85_cam6_far_left",
-           "maria": "crowd_cam7_main"}  # not E85: no song match, its own Replay moment at 00:35
+           "sofia": "e85_cam7_center_right",
+           "maria": "crowd_cam7_main"}  # maria's is not E85: no song match, its own Replay moment at 00:35
 
 if (DEMO / "dontoliver_01.mp3").stat().st_size < 1000:
     sys.exit("backend/demo/ holds Git LFS pointers, not the files. Run: git lfs install && git lfs pull")
