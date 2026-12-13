@@ -87,7 +87,7 @@ function UploadForm({ item }: { item?: Objective }) {
 
   async function submit() {
     if (busy || (!clip && !preloaded)) return;
-    if (!challenge && user && !hasAgreement(user)) { showAgreement(true); return; }
+    if (user && !hasAgreement(user)) { showAgreement(true); return; }
     setIssue('');
     setBusy('submitting');
     try {

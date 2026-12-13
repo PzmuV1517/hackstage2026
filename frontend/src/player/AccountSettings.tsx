@@ -2,9 +2,11 @@ import { useState } from 'react';
 import { View } from 'react-native';
 import { ChevronRight, LogOut, ShieldCheck } from 'lucide-react-native';
 import type { Profile, RightsRequest } from '../../../contract/types';
-import { requestReview, USE_MOCKS } from '../api';
+import { currentAgreement, requestReview } from '../api';
 import { Button, Label } from '../components/UI';
 import { color, fonts, space, ui } from '../theme';
+import { useResource } from '../hooks/useResource';
+import { AccountSecurity } from './AccountSecurity';
 import { hasAgreement, signOut } from './account';
 import { LegalLinks, spaceKey } from './Agreement';
 import { media, Pill, Rise } from './Media';
@@ -38,10 +40,8 @@ function Rights() {
       <Label>Privacy and content requests</Label><ChevronRight size={18} color={color.secondary} />
     </Button>
     {expanded && <Rise>
-      <Label style={media.sub}>Delete individual items in Your moments. {USE_MOCKS ?
-        'This demo only uses local accounts. Requests require a server account.' :
-        'Choose a request for manual review. Your account is linked to the request so the team can follow up by email.'}</Label>
-      {!USE_MOCKS && <View>
+      <Label style={media.sub}>Delete individual items in Your moments. Choose a request for manual review. The team can follow up by email.</Label>
+      <View>
         {(Object.keys(actions) as RightsRequest[]).map(key =>
           <Button key={key} accessibilityRole="radio" aria-checked={key === kind} accessibilityState={{ checked: key === kind }}
             onKeyDown={spaceKey(() => choose(key))} disabled={busy} onPress={() => choose(key)} style={{ alignItems: 'flex-start' }}>
@@ -49,7 +49,7 @@ function Rights() {
           </Button>)}
         {kind && <Pill disabled={busy} label={busy ? 'Saving…' : 'Submit request'} onPress={submit} />}
         {!!message && <Label accessibilityLiveRegion="polite" style={media.sub}>{message}</Label>}
-      </View>}
+      </View>
     </Rise>}
   </View>;
 }
@@ -57,7 +57,8 @@ function Rights() {
 export function AccountSettings({ user, close, review }: { user: Profile; close: () => void; review: () => void }) {
   const [error, setError] = useState('');
   const [leaving, setLeaving] = useState(false);
-  const current = hasAgreement(user);
+  const document = useResource(currentAgreement);
+  const current = hasAgreement(user) && (!document.data || document.data.version === user.agreement?.version);
   const { agreement } = user;
   async function leave() {
     setLeaving(true);
@@ -70,7 +71,7 @@ export function AccountSettings({ user, close, review }: { user: Profile; close:
       <Label style={{ fontFamily: fonts.medium }}>{user.name}</Label>
       <Label style={media.sub}>@{user.username}</Label>
       <Label selectable style={media.sub}>{user.email}</Label>
-      <Label style={media.sub}>Birthday · {user.birthday.split('-').reverse().join('/')}</Label>
+      {user.birthday && <Label style={media.sub}>Birthday · {user.birthday.split('-').reverse().join('/')}</Label>}
     </View>
     <View style={[ui.line, { gap: space.sm, paddingTop: space.lg }]}>
       <View style={ui.row}><ShieldCheck size={20} color={color.accent} />
@@ -81,10 +82,10 @@ export function AccountSettings({ user, close, review }: { user: Profile; close:
         day: 'numeric', month: 'short', year: 'numeric',
       })}</Label>}
       {!current && <Pill label="Review agreement" onPress={review} />}
-      <LegalLinks />
+      <LegalLinks terms={document.data?.document} />
     </View>
     <Rights />
-    {USE_MOCKS && <Label style={ui.small}>Demo account · Stored on this device only</Label>}
+    <AccountSecurity user={user} />
     {!!error && <Label accessibilityRole="alert" style={{ color: color.sponsor }}>{error}</Label>}
     <Pill secondary icon={LogOut} label={leaving ? 'Signing out…' : 'Sign out'} onPress={leave} disabled={leaving} />
   </Sheet>;

@@ -1,11 +1,21 @@
-import { Slot, router } from 'expo-router';
+import { Redirect, Slot, router, usePathname } from 'expo-router';
 import { View } from 'react-native';
 import { Button, Label, Wordmark } from '../../src/components/UI';
+import { useAccount } from '../../src/player/account';
 import { color, space, ui } from '../../src/theme';
 import { useStore } from '../../src/missions/store/useStore';
 
 export default function OrganizerLayout() {
-  const { data } = useStore();
+  const { data, error } = useStore();
+  const account = useAccount();
+  const path = usePathname();
+  if (!account) return null;
+  if (!account.user) return <Redirect href="/profile" />;
+  const rewards = path === '/organizer/rewards';
+  if (rewards && !data && !error) return null;
+  if (rewards ? !data || data.role === 'attendee' : account.user.role === 'user') return <Redirect href="/profile" />;
+  const admin = account.user.role === 'admin';
+  if (!admin && path === '/organizer/inference') return <Redirect href="/organizer" />;
   return <View style={ui.fill}>
     <View style={[ui.between, { padding: space.lg }]}>
       <Wordmark compact />
@@ -13,8 +23,8 @@ export default function OrganizerLayout() {
         {data && data.role !== 'attendee' && <Button onPress={() => router.navigate('/organizer/rewards')}>
           <Label style={{ color: color.accent }}>Rewards</Label>
         </Button>}
-        <Button onPress={() => router.navigate('/organizer')}><Label style={{ color: color.accent }}>Dashboard</Label></Button>
-        <Button onPress={() => router.navigate('/organizer/inference')}><Label style={{ color: color.accent }}>Inference debug</Label></Button>
+        {account.user.role !== 'user' && <Button onPress={() => router.navigate('/organizer')}><Label style={{ color: color.accent }}>Dashboard</Label></Button>}
+        {admin && <Button onPress={() => router.navigate('/organizer/inference')}><Label style={{ color: color.accent }}>Inference debug</Label></Button>}
         <Button onPress={() => router.navigate('/map')}><Label style={{ color: color.accent }}>Festival map</Label></Button>
       </View>
     </View>

@@ -5,3 +5,5 @@ data/songs/*
 !data/songs/.gitkeep
 data/demo/*
 !data/demo/.gitkeep
+
+.mail/

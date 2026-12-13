@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Image, StyleSheet, View } from 'react-native';
 import { router } from 'expo-router';
 import Svg, { Circle, Path } from 'react-native-svg';
 import Animated, { cancelAnimation, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
@@ -51,13 +51,16 @@ function Counter({ value }: { value?: number }) {
 }
 
 export function ProfileCard({ user, counts }: { user: Profile; counts?: number[] }) {
+  const [failed, setFailed] = useState('');
   const initials = user.name.trim().split(/\s+/).slice(0, 2).map(word => Array.from(word)[0]).join('').toUpperCase();
   return <Rise>
     <View style={[media.deck, { backgroundColor: color.surface, borderColor: color.border }]}>
       <Cover />
       <View style={styles.body}>
         <View style={[ui.row, { alignItems: 'flex-start', gap: space.md }]}>
-          <View style={[styles.avatar, ui.center]}><Label style={[ui.title, { color: color.bg }]}>{initials}</Label></View>
+          {user.avatarUrl && failed !== user.avatarUrl ?
+            <Image style={styles.avatar} source={{ uri: user.avatarUrl }} onError={() => setFailed(user.avatarUrl ?? '')} /> :
+            <View style={[styles.avatar, ui.center]}><Label style={[ui.title, { color: color.bg }]}>{initials}</Label></View>}
           <View style={{ flex: 1, gap: 2, minWidth: 0 }}>
             <Label style={[ui.heading, { fontSize: 23 }]} numberOfLines={2}>{user.name}</Label>
             <Label style={media.sub} numberOfLines={1}>@{user.username}</Label>

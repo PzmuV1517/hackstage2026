@@ -2,3 +2,7 @@
 __pycache__
 data/songs/*.mp3
 .env
+
+.mail
+demo/
+data/demo/*

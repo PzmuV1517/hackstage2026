@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ActivityIndicator } from 'react-native';
-import { router, useIsFocused } from 'expo-router';
+import { router, useIsFocused, useLocalSearchParams } from 'expo-router';
 import { Settings2, Upload } from 'lucide-react-native';
 import type { LibraryClip, LibraryVideo, Profile } from '../../../../contract/types';
 import { getUserClips, getUserVideos, USE_MOCKS } from '../../../src/api';
@@ -12,7 +12,7 @@ import { AgreementPrompt } from '../../../src/player/Agreement';
 import { Pill } from '../../../src/player/Media';
 import { Moments } from '../../../src/player/Moments';
 import { ProfileCard } from '../../../src/player/ProfileCard';
-import { ProfileForm } from '../../../src/player/ProfileForm';
+import { ProfileForm, readResetToken, ResetPassword } from '../../../src/player/ProfileForm';
 import { Screen } from '../../../src/player/Screen';
 import { color, ui } from '../../../src/theme';
 
@@ -63,9 +63,19 @@ function Hub({ user, previews }: { user: Profile; previews: Preview[] }) {
 
 export default function ProfilePage() {
   const account = useAccount();
+  const fragment = useLocalSearchParams<{ '#': string }>()['#'];
+  const [token, setToken] = useState(() => readResetToken(fragment));
+  useEffect(() => {
+    const action = readResetToken(fragment);
+    if (action) {
+      setToken(action);
+      router.replace('/profile');
+    }
+  }, [fragment]);
   const focused = useIsFocused();
   if (!focused) return null;
   if (!account) return <Screen title="Profile"><ActivityIndicator color={color.accent} accessibilityLabel="Loading profile" /></Screen>;
+  if (token) return <Screen title="Profile"><ResetPassword token={token} close={() => setToken(undefined)} /></Screen>;
   if (!account.user) return <Screen title="Profile"><ProfileForm /></Screen>;
   return <Hub key={account.user.id} user={account.user} previews={account.previews} />;
 }

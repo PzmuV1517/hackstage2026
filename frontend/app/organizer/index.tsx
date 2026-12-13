@@ -6,6 +6,7 @@ import type { RejectReason } from '../../../contract/types';
 import { getDashboard, getVisionSettings, saveVisionSettings, USE_MOCKS } from '../../src/api';
 import { Label, Pending } from '../../src/components/UI';
 import { useResource } from '../../src/hooks/useResource';
+import { useAccount } from '../../src/player/account';
 import { Action } from '../../src/player/Screen';
 import { breakpoint, color, fonts, radius, space, ui } from '../../src/theme';
 import { clock, date } from '../../src/utils/time';
@@ -17,6 +18,7 @@ const reasons = {
 
 export default function Dashboard() {
   const wide = useWindowDimensions().width >= breakpoint.desktop;
+  const account = useAccount();
   const result = useResource(getDashboard);
   if (!result.data) return <Pending {...result} />;
   const { videos, locationSources, rejectReasons, songPlays, topMoments } = result.data;
@@ -26,7 +28,7 @@ export default function Dashboard() {
   };
   return <ScrollView contentContainerStyle={{ padding: wide ? space.xxl : space.lg, maxWidth: 1240, width: '100%', alignSelf: 'center', gap: space.xl }}>
     <Label accessibilityRole="header" style={ui.title}>Organizer dashboard</Label>
-    <Label style={ui.small}>{USE_MOCKS ? 'Mock data' : 'Live data'} · Development access without authentication</Label>
+    <Label style={ui.small}>{USE_MOCKS ? 'Mock data' : 'Live data'} · Authenticated organizer</Label>
     <View style={[ui.panel, { flexDirection: 'row', flexWrap: 'wrap' }]}>
       {Object.entries(stats).map(([name, value]) => <View key={name} style={{ flexGrow: 1, flexBasis: 120, gap: space.xs }}>
         <Label style={ui.small}>{name}</Label>
@@ -42,7 +44,7 @@ export default function Dashboard() {
       })} />
       <Breakdown title="Song coverage" rows={songPlays.map(s => [`${s.title} · ${s.artist}`, `${s.cameras} cameras`])} />
     </View>
-    <ClassifierSettings />
+    {account?.user?.role === 'admin' && <ClassifierSettings />}
   </ScrollView>;
 }
 

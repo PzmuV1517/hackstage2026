@@ -1,11 +1,11 @@
 import type {
-  Challenge, ChallengeList, ReplayMoment, Redemption, Reward, RewardOffer, RewardStore, Voucher,
+  AgreementDocument, Challenge, ChallengeList, DeviceSession, HistoricalAgreement, ProfileEdit,
+  ReplayMoment, Redemption, Reward, RewardOffer, RewardStore, Voucher,
   Acceptance, ActivityBucket, Clip, ClipEdit, Dashboard, Festival, ISODate, LibraryClip, LibraryVideo, MapSnapshot, Mission, RightsRequest,
   Multicam, Performance, Profile, Session, SignIn, SignUp, User, Video, VideoStatus, VisionSettings,
 } from '../../contract/types';
 import { Platform } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
-import { demoAccept, demoLogin, demoRestore, demoSignOut } from './player/demoAccount';
 import { shift } from './utils/time';
 import { replayTime, syncFestivalClock } from './map/festivalTime';
 import user from '../../contract/mocks/user.json';
@@ -27,8 +27,8 @@ import dashboard from '../../contract/mocks/dashboard.json';
 import videos from '../../contract/mocks/videos.json';
 import visionSettings from '../../contract/mocks/vision-settings.json';
 
-export const USE_MOCKS = process.env.EXPO_PUBLIC_USE_MOCKS !== 'false';
-const base = process.env.EXPO_PUBLIC_API_URL?.replace(/\/+$/, '');
+export const USE_MOCKS = __DEV__ && process.env.EXPO_PUBLIC_USE_MOCKS === 'true';
+const base = process.env.EXPO_PUBLIC_API_URL?.replace(/\/+$/, '') || (__DEV__ ? 'http://localhost:8000' : undefined);
 const web = Platform.OS === 'web';
 const sessionKey = 'crowdly.session';
 let onExpired: (() => void) | undefined;
@@ -51,22 +51,23 @@ type Options = {
 };
 
 export class ApiError extends Error {
-  constructor(message: string, readonly status?: number) {
+  constructor(message: string, readonly status?: number, readonly code?: string) {
     super(message);
   }
 }
 
-// Media and festival fixtures are static. Offline profiles have their own storage.
+// Only non-account development fixtures may bypass the network.
 async function request<T>(path: string, fixture: T, options: Options = {}): Promise<T> {
-  if (USE_MOCKS) return fixture;
-  if (!base) throw new ApiError('Set EXPO_PUBLIC_API_URL to connect to the server.');
+  if (USE_MOCKS && !options.session) return fixture;
+  const sessionMode = options.session ?? 'required';
+  if (!base || (!__DEV__ && !base.startsWith('https://'))) throw new ApiError('Set EXPO_PUBLIC_API_URL to connect to the server.');
   const query = new URLSearchParams();
   for (const [key, value] of Object.entries(options.query ?? {})) {
     if (value !== undefined) query.set(key, String(value));
   }
   const headers: Record<string, string> = {};
-  if (options.session && web) headers['X-Crowdly-Client'] = 'web';
-  if (options.session === 'required' && !web) {
+  if (web) headers['X-Crowdly-Client'] = 'web';
+  if (sessionMode === 'required' && !web) {
     const saved = await SecureStore.getItemAsync(sessionKey);
     const session = saved && JSON.parse(saved);
     if (!session || session.base !== base) {
@@ -86,39 +87,55 @@ async function request<T>(path: string, fixture: T, options: Options = {}): Prom
   let response: Response;
   try {
     response = await fetch(url, { method: options.method ?? 'GET', headers, body, signal: options.signal,
-      credentials: web && options.session ? 'include' : 'omit' });
+      credentials: web ? 'include' : 'omit' });
   } catch {
     throw new ApiError('Could not reach Crowdly. Check your connection and server URL.');
   }
   if (response.status === 204) return undefined as T;
-  if (response.status === 401 && options.session === 'required') onExpired?.();
+  if (response.status === 401 && sessionMode === 'required') onExpired?.();
   const data = await response.json().catch(() => null);
-  if (!response.ok) throw new ApiError(data?.error ?? `Request failed (${response.status})`, response.status);
+  if (!response.ok) throw new ApiError(data?.error ?? `Request failed (${response.status})`, response.status, data?.code);
   if (data === null) throw new ApiError('Invalid response from Crowdly.', response.status);
   if (path === '/missions') syncFestivalClock(data.items, response.headers.get('date'));
   return data;
 }
 
 const id = encodeURIComponent;
-export async function authenticate(body: SignUp | SignIn): Promise<Profile> {
-  if (USE_MOCKS) return demoLogin(body);
-  const result = await request<Session | null>('identifier' in body ? '/sessions' : '/users', null,
-    { method: 'POST', body, session: 'start' });
-  if (!result?.profile || (!web && !result.token)) throw new ApiError('The server does not support accounts yet.');
+function accountRequest<T>(path: string, options: Options = {}) {
+  return request<T>(path, undefined as T, { session: 'required', ...options });
+}
+
+export async function authenticate(body: SignIn | SignUp): Promise<Profile> {
+  const path = 'identifier' in body ? '/sessions' : '/users';
+  const result = await accountRequest<Session>(path, { method: 'POST', body, session: 'start' });
+  if (!result.profile || (!web && !result.token)) throw new ApiError('Invalid session response.');
   if (!web) await SecureStore.setItemAsync(sessionKey, JSON.stringify({ base, token: result.token }));
   return result.profile;
 }
 
-export async function restoreSession() {
-  if (USE_MOCKS) return demoRestore();
-  return request<Profile | null>('/sessions/current', null, { session: 'required' });
-}
-
-export async function endSession() {
-  if (USE_MOCKS) return demoSignOut();
-  await request('/sessions/current', undefined, { method: 'DELETE', session: 'required' });
-  if (!web) await SecureStore.deleteItemAsync(sessionKey);
-}
+export const restoreSession = () => accountRequest<Profile>('/sessions/current');
+export const currentAgreement = () => accountRequest<AgreementDocument>('/agreements/current', { session: 'start' });
+export const agreementHistory = () => accountRequest<List<HistoricalAgreement>>('/account/agreements');
+export const requestReset = (email: string) =>
+  accountRequest<void>('/auth/forgot-password', { method: 'POST', body: { email }, session: 'start' });
+export const resetPassword = (token: string, password: string) =>
+  accountRequest<void>('/auth/reset-password', { method: 'POST', body: { token, password }, session: 'start' });
+export const editProfile = (body: ProfileEdit) => accountRequest<Profile>('/account/profile', { method: 'PATCH', body });
+export const updatePassword = (currentPassword: string, password: string) =>
+  accountRequest<void>('/account/change-password', { method: 'POST', body: { currentPassword, password } });
+export const updateEmail = (currentPassword: string, email: string) =>
+  accountRequest<void>('/account/change-email', { method: 'POST', body: { currentPassword, email } });
+export const exportData = (currentPassword: string) =>
+  accountRequest<Record<string, unknown>>('/account/export', { method: 'POST', body: { currentPassword } });
+export const closeAccount = (currentPassword: string) =>
+  accountRequest<void>('/account', { method: 'DELETE', body: { currentPassword } });
+export const listSessions = () => accountRequest<List<DeviceSession>>('/auth/sessions');
+export const revokeSession = (key: string) =>
+  accountRequest<void>('/auth/sessions/' + id(key), { method: 'DELETE' });
+export const clearNativeSession = async () => { if (!web) await SecureStore.deleteItemAsync(sessionKey); };
+export const endSession = (all = false) => all
+  ? accountRequest<void>('/auth/logout-all', { method: 'POST' })
+  : accountRequest<void>('/sessions/current', { method: 'DELETE' });
 
 export const getUser = (userId: string) => request<User>(`/users/${id(userId)}`, user);
 export const getUserVideos = (userId: string) =>
@@ -128,11 +145,9 @@ export const getUserClips = (userId: string) =>
 export const deleteMedia = (kind: 'videos' | 'clips', mediaId: string) =>
   request(`/${kind}/${id(mediaId)}`, undefined, { method: 'DELETE', session: 'required' });
 export async function acceptAgreement(body: Acceptance) {
-  if (USE_MOCKS) return demoAccept(body);
   return request<Profile | null>('/sessions/current/agreement', null, { method: 'POST', session: 'required', body });
 }
 export async function requestReview(kind: RightsRequest) {
-  if (USE_MOCKS) throw new ApiError('Requests need a server account.');
   return request('/rights-requests', undefined, { method: 'POST', session: 'required', body: { kind } });
 }
 export const getFestival = () => request('/festival', festival as Festival);
@@ -154,8 +169,8 @@ export const getVideo = (videoId: string) =>
   request(`/videos/${id(videoId)}`, (videoId === rejected.id ? rejected : videoId === processing.id ? processing : accepted) as Video);
 export const getMulticam = (songPlayId: string) =>
   request<Multicam>(`/song-plays/${id(songPlayId)}/multicam`, multicam);
-export function getMissions(userId: string, signal?: AbortSignal) {
-  return request<List<Mission>>('/missions', missions, { query: { userId }, signal });
+export function getMissions(_userId: string, signal?: AbortSignal) {
+  return request<List<Mission>>('/missions', missions, { signal });
 }
 export const createClip = (songPlayId: string, edit?: ClipEdit) =>
   request('/clips', rendering as Clip, { method: 'POST', session: 'required', body: { songPlayId, edit } });

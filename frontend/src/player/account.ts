@@ -1,12 +1,12 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { Platform } from 'react-native';
-import { CONTENT_VERSION, type Clip, type ClipEdit, type Profile, type SignIn, type SignUp } from '../../../contract/types';
-import { acceptAgreement, authenticate, createClip, endSession, onSessionExpired, restoreSession } from '../api';
+import type { Clip, ClipEdit, Profile, SignIn, SignUp } from '../../../contract/types';
+import { acceptAgreement, authenticate, clearNativeSession, createClip, endSession, onSessionExpired, restoreSession } from '../api';
 import type { Recording } from './recording';
 
 export type Preview = { id: string; uri: string; name: string; seconds?: number; captured?: string };
 export function hasAgreement(user: Profile) {
-  return user.agreement?.accepted === true && user.agreement.version === CONTENT_VERSION;
+  return user.agreement?.accepted === true && user.agreement.version === user.currentAgreementVersion;
 }
 type Account = {
   user: Profile | null;
@@ -24,7 +24,7 @@ function publish(value: Account) {
 }
 
 onSessionExpired(() => {
-  if (account?.user) publish({ user: null, previews: [] });
+  if (account?.user) void forgetSession();
 });
 
 function subscribe(listener: () => void) {
@@ -48,27 +48,36 @@ export function useAccount() {
   return snapshot;
 }
 
-export async function openProfile(credentials: SignUp | SignIn) {
+export async function openProfile(credentials: SignIn | SignUp) {
   const user = await authenticate(credentials);
   publish({ user, previews: [] });
 }
 
-export async function agree() {
+export function updateProfile(user: Profile) {
+  if (account?.user?.id === user.id) publish({ ...account, user });
+}
+
+export async function agree(version: string) {
   const current = account?.user;
   if (!current) throw new Error('Please sign in again.');
-  const user = await acceptAgreement({ accepted: true, version: CONTENT_VERSION });
+  const user = await acceptAgreement({ accepted: true, version });
   if (!user || !account || account.user !== current || current.id !== user.id || !hasAgreement(user)) {
     throw new Error('Couldn’t confirm acceptance. Please sign in again.');
   }
   publish({ ...account, user });
 }
 
-export async function signOut() {
-  await endSession();
+export async function signOut(all = false) {
+  await endSession(all);
+  await forgetSession();
+}
+
+export async function forgetSession() {
   if (Platform.OS === 'web') {
     account?.previews.forEach(video => URL.revokeObjectURL(video.uri));
   }
   publish({ user: null, previews: [] });
+  await clearNativeSession();
 }
 
 // Mock requests return static fixtures. Keep selected originals local to this session.
